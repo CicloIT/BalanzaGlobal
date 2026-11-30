@@ -84,7 +84,7 @@ const main = async () => {
   // ── Logística: dashboard + historial de pesadas (solo lectura) ──
   check((await api(logistica, 'GET', '/api/metricas/dashboard')).status === 200, 'logística ve el dashboard (todas las localidades)');
   check((await api(logistica, 'GET', '/api/metricas/dashboard?localidad_id=2')).status === 200, 'logística filtra el dashboard por localidad');
-  for (const path of ['/api/vehiculos', '/api/reportes', '/api/usuarios', '/api/backup/list']) {
+  for (const path of ['/api/vehiculos', '/api/usuarios', '/api/backup/list']) {
     check((await api(logistica, 'GET', path)).status === 403, `logística no accede a ${path}`);
   }
   // Con pesaje:view lista las balanzas (estado/peso, como En vivo), pero sin datos de conexión
@@ -97,7 +97,9 @@ const main = async () => {
   check(histLogL2.status === 200 && histLogL2.data.data.every(o => o.localidad_id === 2), 'logística filtra el historial por localidad');
   const histBalOtra = await api(bal1, 'GET', `/api/pesadas/agrupadas?limit=100&localidad_id=${bal2.localidad_id}`);
   check(histBalOtra.status === 200 && histBalOtra.data.data.every(o => o.localidad_id === bal1.localidad_id), 'balancero no puede ver otra localidad con ?localidad_id=');
+  check((await api(logistica, 'GET', '/api/reportes')).status === 200, 'logística ve los reportes de su empresa');
   check((await api(logistica, 'POST', '/api/reportes', { pesadas: [] })).status === 403, 'logística no genera reportes');
+  check((await api(logistica, 'POST', '/api/reportes/delete-masivo', { ids: [0] })).status === 403, 'logística no borra reportes');
   check((await api(logistica, 'POST', '/api/pesadas', {})).status === 403, 'logística no registra pesadas');
 
   // ── Usuarios: solo superadmin ──

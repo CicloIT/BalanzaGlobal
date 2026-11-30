@@ -97,12 +97,13 @@ export const ROLE_PERMISSIONS = {
   // Único administrador: todo (empresas, usuarios, catálogos, dispositivos, respaldos)
   [ROLES.SUPERADMIN]: Object.values(PERMISSIONS),
 
-  // Global, solo lectura: dashboard e historial de pesadas de todas las localidades de su empresa.
-  // LOCALIDADES_VIEW es para el filtro por localidad (dashboard e historial).
+  // Global, solo lectura: dashboard, historial de pesadas y reportes generados de todas las
+  // localidades de su empresa. LOCALIDADES_VIEW es para el filtro por localidad (dashboard e historial).
   [ROLES.LOGISTICA]: [
     PERMISSIONS.DASHBOARD_VIEW,
     PERMISSIONS.PESAJE_VIEW,
     PERMISSIONS.LOCALIDADES_VIEW,
+    PERMISSIONS.REPORTES_VIEW,
   ],
 
   // Uno por localidad: pesaje de su balanza (incluido peso manual, queda marcado como manual).
