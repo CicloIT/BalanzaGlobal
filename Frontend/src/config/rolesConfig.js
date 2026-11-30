@@ -68,6 +68,7 @@ export const PERMISSIONS = {
   REPORTES_VIEW: 'reportes:view',
   REPORTES_CREATE: 'reportes:create',
   REPORTES_DELETE: 'reportes:delete',
+  REPORTES_IMPRIMIR: 'reportes:imprimir', // Imprimir pesadas seleccionadas sin guardar reporte (logística)
 
   // Dashboard
   DASHBOARD_VIEW: 'dashboard:view',
@@ -84,12 +85,13 @@ export const PERMISSIONS = {
   DISPOSITIVOS_MANAGE: 'dispositivos:manage',
 };
 
-// Roles en uso. Los valores admin, gerente y subalancero siguen existiendo en el enum de la
-// base (usuarios viejos), pero sin permisos: esos usuarios quedaron desactivados.
+// Roles en uso. Los valores admin y gerente siguen existiendo en el enum de la base
+// (usuarios viejos), pero sin permisos: esos usuarios quedaron desactivados.
 export const ROLES = {
   SUPERADMIN: 'superadmin',
   LOGISTICA: 'logistica',
   BALANCERO: 'balancero',
+  SUBALANCERO: 'subalancero',
 };
 
 // Mapa de permisos por rol (debe coincidir con el backend)
@@ -98,12 +100,14 @@ export const ROLE_PERMISSIONS = {
   [ROLES.SUPERADMIN]: Object.values(PERMISSIONS),
 
   // Global, solo lectura: dashboard, historial de pesadas y reportes generados de todas las
-  // localidades de su empresa. LOCALIDADES_VIEW es para el filtro por localidad (dashboard e historial).
+  // localidades de su empresa. Puede imprimir pesadas seleccionadas sin guardar reporte.
+  // LOCALIDADES_VIEW es para el filtro por localidad (dashboard e historial).
   [ROLES.LOGISTICA]: [
     PERMISSIONS.DASHBOARD_VIEW,
     PERMISSIONS.PESAJE_VIEW,
     PERMISSIONS.LOCALIDADES_VIEW,
     PERMISSIONS.REPORTES_VIEW,
+    PERMISSIONS.REPORTES_IMPRIMIR,
   ],
 
   // Uno por localidad: pesaje de su balanza (incluido peso manual, queda marcado como manual).
@@ -130,6 +134,9 @@ export const ROLE_PERMISSIONS = {
     PERMISSIONS.CAMARAS_CAPTURE,
   ],
 };
+
+// Segundo balancero de la localidad: mismos permisos que el balancero.
+ROLE_PERMISSIONS[ROLES.SUBALANCERO] = [...ROLE_PERMISSIONS[ROLES.BALANCERO]];
 
 // Módulos disponibles
 export const MODULES = {

@@ -33,7 +33,7 @@ con Ctrl+F. Dónde mirar los logs:
 | Falta una pestaña del menú | El menú se arma con `Frontend/src/config/rolesConfig.js` | Igual que arriba; si se cambió el permiso, recompilar el frontend |
 | `Solo disponible para administradores globales` (403) en Respaldos | El usuario tiene localidad asignada | Los respaldos son solo para el superadmin |
 | `No tiene permiso para cargar peso manualmente.` | El rol del usuario no tiene `pesaje:manual` | Capturar el peso de la balanza, o que lo cargue el balancero o el superadmin |
-| `Rol inválido: <rol>` | Se quiso crear un usuario con un rol que ya no existe (admin, gerente, subalancero) | Usar `superadmin`, `logistica` o `balancero` |
+| `Rol inválido: <rol>` | Se quiso crear un usuario con un rol que ya no existe (admin, gerente) | Usar `superadmin`, `logistica`, `balancero` o `subalancero` |
 | `Solo un superadmin puede asignar el rol superadmin` | — | Solo un superadmin crea superadmins |
 
 ## 3. Pesadas

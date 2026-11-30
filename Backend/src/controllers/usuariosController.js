@@ -50,8 +50,8 @@ const resolverAsignacion = async (actor, { rol, localidad_id, empresa_id }) => {
       empresaId = r.rows[0].empresa_id;
     }
     if (!empresaId) throw new ScopeError('Debe indicar empresa_id o localidad_id', 400);
-    // El balancero es de una localidad; logística es global de su empresa (sin localidad)
-    if (rolFinal === 'balancero' && !localidadId) throw new ScopeError('El balancero necesita una localidad', 400);
+    // Balancero y subalancero son de una localidad; logística es global de su empresa (sin localidad)
+    if ((rolFinal === 'balancero' || rolFinal === 'subalancero') && !localidadId) throw new ScopeError('El balancero necesita una localidad', 400);
     if (rolFinal === 'logistica') return { rol: rolFinal, empresaId, localidadId: null };
     return { rol: rolFinal, empresaId, localidadId };
   }

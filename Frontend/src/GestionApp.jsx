@@ -22,6 +22,7 @@ import { useAuth } from './context/AuthContext';
 import { useToast, useConfirm } from './context/feedback';
 import ReportePesadas from './components/ReportePesadas';
 import ReportesHistorial from './components/ReportesHistorial';
+import ImpresionPesadas from './components/ImpresionPesadas';
 import ProtectedRoute from './components/ProtectedRoute';
 import DetallePesadaModal from './components/DetallePesadaModal';
 import ContenedorModal from './components/ContenedorModal';
@@ -116,6 +117,7 @@ export default function GestionApp() {
 
   const [pesadaDetalle, setPesadaDetalle] = useState(null);
   const [pesadasReporte, setPesadasReporte] = useState(null);
+  const [pesadasImpresion, setPesadasImpresion] = useState(null);
   const [contenedorModal, setContenedorModal] = useState(null);
   const [solicitudBorrado, setSolicitudBorrado] = useState(null);
 
@@ -543,6 +545,7 @@ export default function GestionApp() {
                 onEliminarMultiples={handleEliminarMultiples}
                 onSolicitarBorrado={handleSolicitarBorrado}
                 onGenerarReporte={setPesadasReporte}
+                onImprimirSeleccion={setPesadasImpresion}
                 onVerDetalles={setPesadaDetalle}
                 onContenedor={setContenedorModal}
                 onInvertir={handleInvertir}
@@ -595,6 +598,14 @@ export default function GestionApp() {
         <ReportePesadas
           pesadas={pesadasReporte}
           onClose={() => setPesadasReporte(null)}
+        />
+      )}
+
+      {/* Impresión de pesadas sin guardar reporte (logística) */}
+      {pesadasImpresion && (
+        <ImpresionPesadas
+          pesadas={pesadasImpresion}
+          onClose={() => setPesadasImpresion(null)}
         />
       )}
 

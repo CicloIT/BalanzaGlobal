@@ -55,7 +55,7 @@ const main = async () => {
   check(logistica.empresa_id && !logistica.localidad_id, 'logística es global de su empresa');
 
   // ── Roles eliminados: no entran ──
-  for (const u of ['admin', 'admin_elmirador', 'gerente_elmirador', 'subalancero_elmirador']) {
+  for (const u of ['admin', 'admin_elmirador', 'gerente_elmirador']) {
     check(!(await login(u)), `${u} (rol eliminado) no puede iniciar sesión`);
   }
 

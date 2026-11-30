@@ -22,7 +22,8 @@ const MINIMO = 6;   // igual que PASSWORD_MIN del backend
 
 const ROLES = [
   { value: 'balancero', icon: Scale, tone: 'brand', ayuda: 'Pesa con la balanza de una localidad.' },
-  { value: 'logistica', icon: BarChart3, tone: 'info', ayuda: 'Ve el Dashboard, el Historial de pesadas y los Reportes (solo lectura) de todas las localidades de su empresa.' },
+  { value: 'subalancero', icon: Scale, tone: 'brand', ayuda: 'Segundo balancero de una localidad: mismos permisos que el balancero.' },
+  { value: 'logistica', icon: BarChart3, tone: 'info', ayuda: 'Ve el Dashboard, el Historial de pesadas (puede imprimir una selección) y los Reportes (solo lectura) de todas las localidades de su empresa.' },
   { value: 'superadmin', icon: ShieldCheck, tone: 'warning', ayuda: 'Administrador de toda la plataforma.' },
 ];
 const rolInfo = (rol) => ROLES.find(r => r.value === rol) ?? { tone: 'neutral', icon: Users };
@@ -52,6 +53,7 @@ function UsuarioForm({ usuario, esPropio, reactivar = false, localidades, empres
   const [username, setUsername] = useState(usuario?.username ?? '');
   // Un usuario con rol eliminado (admin, gerente...) se reactiva eligiendo un rol vigente
   const [rol, setRol] = useState(ROLE_LABELS[usuario?.rol] ? usuario.rol : 'balancero');
+  const esLocal = rol === 'balancero' || rol === 'subalancero';
   const [localidadId, setLocalidadId] = useState(usuario?.localidad_id ? String(usuario.localidad_id) : '');
   const [empresaId, setEmpresaId] = useState(usuario?.empresa_id ? String(usuario.empresa_id) : (empresas.length === 1 ? String(empresas[0].id) : ''));
   const [password, setPassword] = useState('');
@@ -64,7 +66,7 @@ function UsuarioForm({ usuario, esPropio, reactivar = false, localidades, empres
   const errores = {
     username: !editando && !/^[a-zA-Z0-9._-]{3,}$/.test(username.trim())
       ? 'Mínimo 3 caracteres: letras, números, punto, guion o guion bajo' : null,
-    localidad: rol === 'balancero' && !localidadId ? 'Elegí la localidad del balancero' : null,
+    localidad: esLocal && !localidadId ? 'Elegí la localidad del balancero' : null,
     empresa: rol === 'logistica' && !empresaId ? 'Elegí la empresa' : null,
     password: !editando && password.length < MINIMO ? `Mínimo ${MINIMO} caracteres` : null,
     confirmar: !editando && confirmar !== password ? 'No coincide con la contraseña' : null,
@@ -78,7 +80,7 @@ function UsuarioForm({ usuario, esPropio, reactivar = false, localidades, empres
     if (hayErrores) return;
     const body = {
       rol,
-      localidad_id: rol === 'balancero' ? Number(localidadId) : null,
+      localidad_id: esLocal ? Number(localidadId) : null,
       empresa_id: rol === 'logistica' ? Number(empresaId) : undefined,
       ...(reactivar && { activo: true }),
     };
@@ -152,7 +154,7 @@ function UsuarioForm({ usuario, esPropio, reactivar = false, localidades, empres
           {esPropio && <p className="mt-1.5 text-xs text-fg-subtle">No podés cambiarte el rol a vos mismo.</p>}
         </fieldset>
 
-        {rol === 'balancero' && (
+        {esLocal && (
           <Field label="Localidad" required error={intentado ? errores.localidad : null}>
             <Select value={localidadId} onChange={(e) => setLocalidadId(e.target.value)}>
               <option value="">Elegir localidad...</option>

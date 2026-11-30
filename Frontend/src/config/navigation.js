@@ -49,4 +49,5 @@ export const ROLE_LABELS = {
   superadmin: 'Superadministrador',
   logistica: 'Logística',
   balancero: 'Balancero',
+  subalancero: 'Subalancero',
 };

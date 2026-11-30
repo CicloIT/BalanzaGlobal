@@ -25,11 +25,12 @@ Hay tres roles (desde 2026-10-29, `migration_roles_simplificados.sql`):
 | Rol | Alcance | Puede |
 |---|---|---|
 | `superadmin` | Plataforma | **Único administrador.** Todo: empresas, localidades, usuarios, catálogos, pesajes, reportes, dispositivos y tokens, módulo de cámaras, respaldos, corregir el peso de una pesada registrada, invertir operaciones con neto negativo (sentido cargado al revés) |
-| `logistica` | Empresa (global) | **Dashboard, Historial de pesadas y Reportes, solo lectura**, de todas las localidades de su empresa (total o filtrado por una localidad). En el historial ve detalles, fotos y carta de porte, incluidas las operaciones con borrado pendiente. En Reportes ve y reimprime los reportes ya generados; no genera ni borra reportes, no registra ni modifica pesadas, no ve catálogos ni configuración |
+| `logistica` | Empresa (global) | **Dashboard, Historial de pesadas y Reportes, solo lectura**, de todas las localidades de su empresa (total o filtrado por una localidad). En el historial ve detalles, fotos y carta de porte, incluidas las operaciones con borrado pendiente, y puede **imprimir una selección** de operaciones (patente, sentido, bruto, tara, neto, entrada, salida y localidad) sin que se guarde como reporte. En Reportes ve y reimprime los reportes ya generados; no genera ni borra reportes, no registra ni modifica pesadas, no ve catálogos ni configuración |
 | `balancero` | Una localidad | Pesar con la balanza de su localidad, **incluido peso manual** (queda marcado como manual), ver el historial, adjuntar carta de porte, datos de contenedor, generar reportes, cámaras. Puede **dar de alta** choferes, transportes, productores, productos y vehículos desde la pesada, pero no editarlos ni borrarlos |
+| `subalancero` | Una localidad | **Exactamente lo mismo que el balancero** (segundo usuario de la localidad, p. ej. otro turno). Necesita localidad |
 
 Notas:
-- Los valores `admin`, `gerente` y `subalancero` siguen en el enum `rol_enum` de la base, pero en el
+- Los valores `admin` y `gerente` siguen en el enum `rol_enum` de la base, pero en el
   código no tienen permisos y esos usuarios quedaron **desactivados** (conservan su historial).
   La API rechaza crear usuarios con esos roles.
 - Las pantallas de catálogos solo aparecen a quien puede **editarlos** (hoy, el superadmin).
@@ -43,11 +44,12 @@ Notas:
 Desde la app:
 - **Administración → Usuarios** (solo superadmin): alta, edición de rol y localidad, reset de
   contraseña, desactivar y reactivar. Muestra activos y desactivados. Un usuario con rol eliminado
-  (admin, gerente, subalancero) se reactiva eligiéndole un rol vigente. Nadie puede desactivarse ni
+  (admin, gerente) se reactiva eligiéndole un rol vigente. Los `subalancero_<localidad>` desactivados
+  se reactivan con el botón de reactivar (su rol vuelve a ser vigente). Nadie puede desactivarse ni
   cambiarse el rol a sí mismo.
 - **Menú de usuario (arriba a la derecha) → Cambiar contraseña**: cada usuario la suya.
 
-Reglas que valida la API: el balancero necesita localidad; logística queda sin localidad (ve toda su
+Reglas que valida la API: el balancero y el subalancero necesitan localidad; logística queda sin localidad (ve toda su
 empresa); el nombre de usuario no se puede repetir (sin distinguir mayúsculas); contraseña mínima de
 6 caracteres. `GET /api/usuarios?incluir_inactivos=1` lista también los desactivados.
 

@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { Pencil, Trash2, Eye, FileText, Upload, Package, Power, PowerOff, FileBarChart, ArrowDown, ArrowUp, Clock, CheckCircle2, Send, ArrowLeftRight } from 'lucide-react';
+import { Pencil, Trash2, Eye, FileText, Upload, Package, Power, PowerOff, FileBarChart, ArrowDown, ArrowUp, Clock, CheckCircle2, Send, ArrowLeftRight, Printer } from 'lucide-react';
 import Guard from './Guard';
 import { usePermissions } from '../hooks/usePermissions';
 import Badge from './ui/Badge';
@@ -279,7 +279,7 @@ const CardItem = React.memo(({
 const TablaItems = React.memo(({
   items, tipo, columnasKeys, columnasLabels,
   onEditar, onEliminar, onToggleEstado, onSubirPDF, onVerDetalles, onContenedor, onInvertir,
-  onGenerarReporte, onEliminarMultiples, onSolicitarBorrado, soloLectura = false,
+  onGenerarReporte, onImprimirSeleccion, onEliminarMultiples, onSolicitarBorrado, soloLectura = false,
   hasMore, loadMore, loadingMore
 }) => {
   const { hasPermissions } = usePermissions();
@@ -344,9 +344,9 @@ const TablaItems = React.memo(({
   const todasSeleccionadas = items.length > 0 && seleccionadas.size === items.length;
   const algunaSeleccionada = seleccionadas.size > 0;
   const mostrarColumnaAcciones = !soloLectura || tipo === 'pesadas';
-  // Selección de pesadas: solo si hay algo que hacer con ellas (reporte, borrar o pedir borrado).
-  // Logística (solo lectura) no ve checkboxes ni barra.
-  const seleccionable = tipo === 'pesadas' && hasPermissions(['reportes:create', 'pesaje:delete', 'pesaje:solicitar_borrado']);
+  // Selección de pesadas: solo si hay algo que hacer con ellas (reporte, imprimir, borrar o pedir borrado).
+  // Logística solo imprime la selección (sin guardar reporte).
+  const seleccionable = tipo === 'pesadas' && hasPermissions(['reportes:create', 'reportes:imprimir', 'pesaje:delete', 'pesaje:solicitar_borrado']);
 
   const sharedRowProps = {
     tipo, columnasKeys, columnasLabels,
@@ -397,7 +397,23 @@ const TablaItems = React.memo(({
           </label>
 
           <div className="flex items-center gap-2">
-            <Guard permissions="reportes:create">
+            <Guard
+              permissions="reportes:create"
+              fallback={(
+                <Guard permissions="reportes:imprimir">
+                  <Button
+                    size="sm"
+                    variant={algunaSeleccionada ? 'primary' : 'secondary'}
+                    icon={Printer}
+                    onClick={() => onImprimirSeleccion?.(items.filter(i => seleccionadas.has(i.id)))}
+                    disabled={!algunaSeleccionada}
+                    title={algunaSeleccionada ? 'Imprimir las operaciones seleccionadas (no se guarda reporte)' : 'Seleccioná operaciones para imprimir'}
+                  >
+                    Imprimir selección
+                  </Button>
+                </Guard>
+              )}
+            >
               <Button
                 size="sm"
                 variant={algunaSeleccionada ? 'primary' : 'secondary'}
