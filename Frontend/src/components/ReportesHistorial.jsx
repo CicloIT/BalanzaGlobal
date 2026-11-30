@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { FileBarChart, Printer, RefreshCw, Trash2, X } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { FileBarChart, Printer, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { ReportePreview } from './ReportePesadas';
 import { API_BASE_URL, getAuthHeaders } from '../lib/api';
 import { formatFecha } from '../lib/format';
@@ -35,29 +35,55 @@ export default function ReportesHistorial() {
     const [mesFiltro, setMesFiltro] = useState(null);
     const [anioFiltro, setAnioFiltro] = useState(null);
     const [seleccionados, setSeleccionados] = useState(new Set());
+    // Patente y rango de fechas se filtran en el backend (el listado trae como máximo 200 reportes)
+    const [patenteFiltro, setPatenteFiltro] = useState('');
+    const [patenteBuscada, setPatenteBuscada] = useState('');
+    const [desdeFiltro, setDesdeFiltro] = useState('');
+    const [hastaFiltro, setHastaFiltro] = useState('');
+    const rangoActivo = Boolean(desdeFiltro || hastaFiltro);
+    const rangoInvertido = Boolean(desdeFiltro && hastaFiltro && desdeFiltro > hastaFiltro);
+    const desdeConsulta = rangoInvertido ? '' : desdeFiltro;
+    const hastaConsulta = rangoInvertido ? '' : hastaFiltro;
     const anioActual = new Date().getFullYear();
     const aniosDisponibles = Array.from({ length: anioActual - 2019 }, (_, i) => anioActual - i);
+    // Descarta respuestas viejas si los filtros cambian con una carga en curso
+    const requestIdRef = useRef(0);
 
     useEffect(() => {
-        cargarReportes();
-    }, []);
+        const t = setTimeout(() => setPatenteBuscada(patenteFiltro.trim()), 400);
+        return () => clearTimeout(t);
+    }, [patenteFiltro]);
 
-    const cargarReportes = async () => {
+    const cargarReportes = useCallback(async () => {
+        const requestId = ++requestIdRef.current;
         try {
             setLoading(true);
             setError(null);
-            const res = await fetch(`${API_BASE_URL}/api/reportes`, {
+            const qs = new URLSearchParams();
+            if (patenteBuscada) qs.set('patente', patenteBuscada);
+            if (desdeConsulta) qs.set('desde', desdeConsulta);
+            if (hastaConsulta) qs.set('hasta', hastaConsulta);
+            const query = qs.toString();
+            const res = await fetch(`${API_BASE_URL}/api/reportes${query ? `?${query}` : ''}`, {
                 headers: getAuthHeaders(null)
             });
             const data = await res.json();
+            if (requestId !== requestIdRef.current) return;
             if (!data.success) throw new Error(data.error);
             setReportes(data.data);
+            setSeleccionados(new Set());
         } catch (e) {
-            setError(e.message);
+            if (requestId === requestIdRef.current) setError(e.message);
         } finally {
-            setLoading(false);
+            if (requestId === requestIdRef.current) setLoading(false);
         }
-    };
+    }, [patenteBuscada, desdeConsulta, hastaConsulta]);
+
+    useEffect(() => {
+        cargarReportes();
+    }, [cargarReportes]);
+
+    const limpiarRango = () => { setDesdeFiltro(''); setHastaFiltro(''); };
 
     const abrirReporte = async (id) => {
         try {
@@ -119,6 +145,8 @@ export default function ReportesHistorial() {
 
     const now = new Date();
     const reportesFiltrados = reportes.filter(r => {
+        // Con rango de fechas ya filtró el backend: no se combinan con los filtros rápidos
+        if (rangoActivo) return true;
         const d = new Date(r.created_at);
         // Filtro específico mes/año tiene prioridad
         if (anioFiltro && mesFiltro) return d.getFullYear() === anioFiltro && (d.getMonth() + 1) === mesFiltro;
@@ -133,7 +161,7 @@ export default function ReportesHistorial() {
     const visiblesIds = reportesFiltrados.map(r => r.id);
     const todosVisibles = visiblesIds.length > 0 && visiblesIds.every(id => seleccionados.has(id));
     const toggleTodos = () => setSeleccionados(todosVisibles ? new Set() : new Set(visiblesIds));
-    const hayFiltros = Boolean(fechaFiltro || mesFiltro || anioFiltro);
+    const hayFiltros = Boolean(fechaFiltro || mesFiltro || anioFiltro || patenteBuscada || rangoActivo);
 
     return (
         <div>
@@ -154,10 +182,31 @@ export default function ReportesHistorial() {
 
             <Card className="overflow-hidden">
                 <div className="flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 border-b border-line">
+                    <div className="relative w-full sm:w-56">
+                        <Search size={16} aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 text-fg-subtle" />
+                        <input
+                            type="search"
+                            value={patenteFiltro}
+                            onChange={e => setPatenteFiltro(e.target.value.toUpperCase())}
+                            placeholder="Buscar patente..."
+                            aria-label="Buscar reportes por patente"
+                            className={cx(controlClass, 'h-8 text-xs pl-9 pr-8', patenteFiltro && 'border-brand-solid')}
+                        />
+                        {patenteFiltro && (
+                            <button
+                                type="button"
+                                onClick={() => setPatenteFiltro('')}
+                                aria-label="Limpiar patente"
+                                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-fg-subtle hover:text-fg"
+                            >
+                                <X size={14} />
+                            </button>
+                        )}
+                    </div>
                     <Segmented
                         label="Fecha"
-                        value={anioFiltro ? '__especifico' : fechaFiltro}
-                        onChange={(v) => { setFechaFiltro(v); setMesFiltro(null); setAnioFiltro(null); }}
+                        value={rangoActivo || anioFiltro ? '__especifico' : fechaFiltro}
+                        onChange={(v) => { setFechaFiltro(v); setMesFiltro(null); setAnioFiltro(null); limpiarRango(); }}
                         options={[
                             { value: null, label: 'Todos' },
                             { value: 'hoy', label: 'Hoy' },
@@ -168,13 +217,13 @@ export default function ReportesHistorial() {
                     <div className="flex items-center gap-2">
                         <span className="text-xs font-medium text-fg-subtle">Período</span>
                         <select value={mesFiltro ?? ''} aria-label="Mes"
-                            onChange={e => { setMesFiltro(e.target.value ? parseInt(e.target.value) : null); setFechaFiltro(null); }}
+                            onChange={e => { setMesFiltro(e.target.value ? parseInt(e.target.value) : null); setFechaFiltro(null); limpiarRango(); }}
                             className={cx(controlClass, 'h-8 w-auto text-xs', mesFiltro && 'border-brand-solid')}>
                             <option value="">Mes</option>
                             {MESES.map((m, i) => <option key={i + 1} value={i + 1}>{m}</option>)}
                         </select>
                         <select value={anioFiltro ?? ''} aria-label="Año"
-                            onChange={e => { setAnioFiltro(e.target.value ? parseInt(e.target.value) : null); setFechaFiltro(null); }}
+                            onChange={e => { setAnioFiltro(e.target.value ? parseInt(e.target.value) : null); setFechaFiltro(null); limpiarRango(); }}
                             className={cx(controlClass, 'h-8 w-auto text-xs', anioFiltro && 'border-brand-solid')}>
                             <option value="">Año</option>
                             {aniosDisponibles.map(a => <option key={a} value={a}>{a}</option>)}
@@ -183,8 +232,24 @@ export default function ReportesHistorial() {
                             <Button size="sm" variant="ghost" icon={X} onClick={() => { setMesFiltro(null); setAnioFiltro(null); }}>Quitar</Button>
                         )}
                     </div>
+                    <div className="flex items-center gap-2">
+                        <span className="text-xs font-medium text-fg-subtle">Desde</span>
+                        <input type="date" value={desdeFiltro} max={hastaFiltro || undefined} aria-label="Fecha desde"
+                            onChange={e => { setDesdeFiltro(e.target.value); setFechaFiltro(null); setMesFiltro(null); setAnioFiltro(null); }}
+                            className={cx(controlClass, 'h-8 w-auto text-xs', desdeFiltro && 'border-brand-solid')} />
+                        <span className="text-xs font-medium text-fg-subtle">Hasta</span>
+                        <input type="date" value={hastaFiltro} min={desdeFiltro || undefined} aria-label="Fecha hasta"
+                            onChange={e => { setHastaFiltro(e.target.value); setFechaFiltro(null); setMesFiltro(null); setAnioFiltro(null); }}
+                            className={cx(controlClass, 'h-8 w-auto text-xs', hastaFiltro && 'border-brand-solid')} />
+                        {rangoActivo && (
+                            <Button size="sm" variant="ghost" icon={X} onClick={limpiarRango}>Quitar</Button>
+                        )}
+                    </div>
                     {mesFiltro && !anioFiltro && (
                         <p className="w-full text-xs text-fg-subtle">Elegí también el año para filtrar por mes.</p>
+                    )}
+                    {rangoInvertido && (
+                        <p className="w-full text-xs text-danger">La fecha "desde" es posterior a "hasta": corregí el rango para filtrar.</p>
                     )}
                     {seleccionados.size > 0 && (
                         <Guard permissions="reportes:delete">
@@ -200,9 +265,9 @@ export default function ReportesHistorial() {
                 ) : reportesFiltrados.length === 0 ? (
                     <EmptyState
                         icon={FileBarChart}
-                        title={hayFiltros && reportes.length ? 'No hay reportes en este período' : 'Todavía no hay reportes'}
-                        description={hayFiltros && reportes.length
-                            ? 'Cambiá el filtro de fecha para ver otros reportes.'
+                        title={hayFiltros ? 'No hay reportes con estos filtros' : 'Todavía no hay reportes'}
+                        description={hayFiltros
+                            ? 'Cambiá la patente o el período para ver otros reportes.'
                             : 'Se generan desde el historial de pesadas: seleccioná operaciones y tocá "Generar reporte".'}
                     />
                 ) : (

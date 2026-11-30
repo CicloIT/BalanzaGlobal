@@ -56,15 +56,39 @@ export const createReporte = async (req, res) => {
 export const getReportes = async (req, res) => {
     try {
         const scope = scopeSql('localidad_id', userForRead(req), 1);
+        const conditions = [scope.sql];
+        const params = [...scope.params];
+
+        // Patente: reportes que incluyan alguna pesada con esa patente (parcial, sin mayúsculas/espacios)
+        const patente = String(req.query.patente ?? '').toUpperCase().replace(/\s+/g, '');
+        if (patente) {
+            params.push(`%${patente.replace(/[\\%_]/g, '\\$&')}%`);
+            conditions.push(`EXISTS (
+          SELECT 1 FROM jsonb_array_elements(
+            CASE WHEN jsonb_typeof(pesadas_data) = 'array' THEN pesadas_data ELSE '[]'::jsonb END) e
+          WHERE REPLACE(UPPER(e->>'vehiculo_patente'), ' ', '') LIKE $${params.length})`);
+        }
+
+        // Rango de fechas (YYYY-MM-DD, ambos inclusive)
+        const esFecha = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v));
+        if (esFecha(req.query.desde)) {
+            params.push(req.query.desde);
+            conditions.push(`created_at >= $${params.length}::date`);
+        }
+        if (esFecha(req.query.hasta)) {
+            params.push(req.query.hasta);
+            conditions.push(`created_at < $${params.length}::date + INTERVAL '1 day'`);
+        }
+
         const result = await pool.query(`
       SELECT id, numero_reporte, cantidad_pesadas,
              total_bruto, total_tara, total_neto,
              observaciones, created_at
       FROM reporte
-      WHERE ${scope.sql}
+      WHERE ${conditions.join(' AND ')}
       ORDER BY created_at DESC
       LIMIT 200
-    `, [...scope.params]);
+    `, params);
         res.json({ success: true, data: result.rows, count: result.rows.length });
     } catch (error) {
         sendScopeError(res, error);
