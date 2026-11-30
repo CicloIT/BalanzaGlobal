@@ -110,7 +110,31 @@ export default function GestionApp() {
   // Superadmin: ver solo operaciones con neto negativo (sentido cargado al revés) para invertirlas
   const [soloNegativas, setSoloNegativas] = useState(false);
 
-  const pesadas = usePesadasInfinite(activeTab === MODULES.PESADAS, refreshTrigger, sentidoFiltro, fechaFiltro, mesFiltro, anioFiltro, isGlobal ? localidadFiltro : '', soloNegativas);
+  // Búsqueda por patente (se consulta al backend con un pequeño retardo mientras se escribe)
+  const [patenteFiltro, setPatenteFiltro] = useState('');
+  const [patenteBuscada, setPatenteBuscada] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setPatenteBuscada(patenteFiltro.trim()), 400);
+    return () => clearTimeout(t);
+  }, [patenteFiltro]);
+  // Rango de fechas (YYYY-MM-DD, ambos inclusive): reemplaza a los filtros de fecha rápida y período
+  const [desdeFiltro, setDesdeFiltro] = useState('');
+  const [hastaFiltro, setHastaFiltro] = useState('');
+  const rangoActivo = Boolean(desdeFiltro || hastaFiltro);
+  const rangoInvertido = Boolean(desdeFiltro && hastaFiltro && desdeFiltro > hastaFiltro);
+
+  const pesadas = usePesadasInfinite(activeTab === MODULES.PESADAS, refreshTrigger, {
+    sentido: sentidoFiltro,
+    fecha: fechaFiltro,
+    mes: mesFiltro,
+    anio: anioFiltro,
+    localidad: isGlobal ? localidadFiltro : '',
+    negativas: soloNegativas,
+    patente: patenteBuscada,
+    // Con el rango al revés no se filtra hasta que se corrija
+    desde: rangoInvertido ? '' : desdeFiltro,
+    hasta: rangoInvertido ? '' : hastaFiltro,
+  });
 
   const anioActual = new Date().getFullYear();
   const aniosDisponibles = Array.from({ length: anioActual - 2019 }, (_, i) => anioActual - i);
@@ -339,7 +363,8 @@ export default function GestionApp() {
   const totalRegistros = (esPesadas || activeTab === MODULES.VEHICULOS) && currentGestion?.total
     ? currentGestion.total
     : currentGestion?.items.length ?? 0;
-  const filtrosFechaActivos = Boolean(fechaFiltro || mesFiltro || anioFiltro || sentidoFiltro || (isGlobal && localidadFiltro) || soloNegativas);
+  const filtrosFechaActivos = Boolean(fechaFiltro || mesFiltro || anioFiltro || sentidoFiltro || (isGlobal && localidadFiltro) || soloNegativas || patenteBuscada || rangoActivo);
+  const limpiarRango = () => { setDesdeFiltro(''); setHastaFiltro(''); };
 
   return (
     <AppShell
@@ -451,6 +476,27 @@ export default function GestionApp() {
 
             {esPesadas && (
               <div className="flex flex-wrap items-center gap-x-5 gap-y-3 px-4 py-3 border-b border-line">
+                <div className="relative w-full sm:w-56">
+                  <Search size={16} aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 text-fg-subtle" />
+                  <input
+                    type="search"
+                    value={patenteFiltro}
+                    onChange={e => setPatenteFiltro(e.target.value.toUpperCase())}
+                    placeholder="Buscar patente..."
+                    aria-label="Buscar por patente"
+                    className={cx(controlClass, 'h-8 text-xs pl-9 pr-8', patenteFiltro && 'border-brand-solid')}
+                  />
+                  {patenteFiltro && (
+                    <button
+                      type="button"
+                      onClick={() => setPatenteFiltro('')}
+                      aria-label="Limpiar patente"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded text-fg-subtle hover:text-fg"
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
                 {isGlobal && localidades.items.length > 0 && (
                   <div className="flex items-center gap-2">
                     <span className="text-xs font-medium text-fg-subtle">Localidad</span>
@@ -477,8 +523,8 @@ export default function GestionApp() {
                 />
                 <Segmented
                   label="Fecha"
-                  value={anioFiltro ? '__especifico' : fechaFiltro}
-                  onChange={(v) => { setFechaFiltro(v); setMesFiltro(null); setAnioFiltro(null); }}
+                  value={rangoActivo || anioFiltro ? '__especifico' : fechaFiltro}
+                  onChange={(v) => { setFechaFiltro(v); setMesFiltro(null); setAnioFiltro(null); limpiarRango(); }}
                   options={[
                     { value: null, label: 'Todas' },
                     { value: 'hoy', label: 'Hoy' },
@@ -490,7 +536,7 @@ export default function GestionApp() {
                   <span className="text-xs font-medium text-fg-subtle">Período</span>
                   <select
                     value={mesFiltro ?? ''}
-                    onChange={e => { setMesFiltro(e.target.value ? parseInt(e.target.value) : null); setFechaFiltro(null); }}
+                    onChange={e => { setMesFiltro(e.target.value ? parseInt(e.target.value) : null); setFechaFiltro(null); limpiarRango(); }}
                     aria-label="Mes"
                     className={cx(controlClass, 'h-8 w-auto text-xs', mesFiltro && 'border-brand-solid')}
                   >
@@ -499,7 +545,7 @@ export default function GestionApp() {
                   </select>
                   <select
                     value={anioFiltro ?? ''}
-                    onChange={e => { setAnioFiltro(e.target.value ? parseInt(e.target.value) : null); setFechaFiltro(null); }}
+                    onChange={e => { setAnioFiltro(e.target.value ? parseInt(e.target.value) : null); setFechaFiltro(null); limpiarRango(); }}
                     aria-label="Año"
                     className={cx(controlClass, 'h-8 w-auto text-xs', anioFiltro && 'border-brand-solid')}
                   >
@@ -508,6 +554,31 @@ export default function GestionApp() {
                   </select>
                   {(mesFiltro || anioFiltro) && (
                     <Button size="sm" variant="ghost" icon={X} onClick={() => { setMesFiltro(null); setAnioFiltro(null); }}>
+                      Quitar
+                    </Button>
+                  )}
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-medium text-fg-subtle">Desde</span>
+                  <input
+                    type="date"
+                    value={desdeFiltro}
+                    max={hastaFiltro || undefined}
+                    onChange={e => { setDesdeFiltro(e.target.value); setFechaFiltro(null); setMesFiltro(null); setAnioFiltro(null); }}
+                    aria-label="Fecha desde"
+                    className={cx(controlClass, 'h-8 w-auto text-xs', desdeFiltro && 'border-brand-solid')}
+                  />
+                  <span className="text-xs font-medium text-fg-subtle">Hasta</span>
+                  <input
+                    type="date"
+                    value={hastaFiltro}
+                    min={desdeFiltro || undefined}
+                    onChange={e => { setHastaFiltro(e.target.value); setFechaFiltro(null); setMesFiltro(null); setAnioFiltro(null); }}
+                    aria-label="Fecha hasta"
+                    className={cx(controlClass, 'h-8 w-auto text-xs', hastaFiltro && 'border-brand-solid')}
+                  />
+                  {rangoActivo && (
+                    <Button size="sm" variant="ghost" icon={X} onClick={limpiarRango}>
                       Quitar
                     </Button>
                   )}
@@ -526,6 +597,9 @@ export default function GestionApp() {
                 )}
                 {mesFiltro && !anioFiltro && (
                   <p className="w-full text-xs text-fg-subtle">Elegí también el año para filtrar por mes.</p>
+                )}
+                {rangoInvertido && (
+                  <p className="w-full text-xs text-danger">La fecha "desde" es posterior a "hasta": corregí el rango para filtrar.</p>
                 )}
               </div>
             )}

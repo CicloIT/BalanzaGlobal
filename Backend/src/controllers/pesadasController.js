@@ -485,8 +485,28 @@ export const getPesadasAgrupadas = async (req, res) => {
     // Operaciones con neto negativo (sentido cargado al revés)
     if (soloNegativas) conditions.push(OP_NETO_NEGATIVO);
 
+    // Patente: coincidencia parcial, sin distinguir mayúsculas ni espacios
+    const patente = String(req.query.patente ?? '').toUpperCase().replace(/\s+/g, '');
+    if (patente) {
+      filterParams.push(`%${patente.replace(/[\\%_]/g, '\\$&')}%`);
+      conditions.push(`REPLACE(UPPER(op.vehiculo_patente), ' ', '') LIKE $${filterParams.length}`);
+    }
+
+    // Rango de fechas (YYYY-MM-DD, ambos inclusive): tiene prioridad sobre mes/año y fecha rápida
+    const esFecha = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(Date.parse(v));
+    const desde = esFecha(req.query.desde) ? req.query.desde : null;
+    const hasta = esFecha(req.query.hasta) ? req.query.hasta : null;
+    if (desde || hasta) {
+      if (desde) {
+        filterParams.push(desde);
+        conditions.push(`op.created_at >= $${filterParams.length}::date`);
+      }
+      if (hasta) {
+        filterParams.push(hasta);
+        conditions.push(`op.created_at < $${filterParams.length}::date + INTERVAL '1 day'`);
+      }
     // Filtro específico mes+año tiene prioridad sobre fecha rápida
-    if (!isNaN(anioParam) && !isNaN(mesParam)) {
+    } else if (!isNaN(anioParam) && !isNaN(mesParam)) {
       filterParams.push(anioParam);
       conditions.push(`EXTRACT(YEAR FROM op.created_at) = $${filterParams.length}`);
       filterParams.push(mesParam);

@@ -11,7 +11,16 @@ import { API_BASE_URL, getAuthHeaders } from '../lib/api';
 
 const PAGE_SIZE    = 50; // Aumentamos a 50 para que llene mejor la pantalla inicialmente
 
-export function usePesadasInfinite(enabled = true, refreshTrigger = 0, sentidoFilter = null, fechaFilter = null, mesFilter = null, anioFilter = null, localidadFilter = null, soloNegativas = false) {
+/**
+ * filtros: { sentido, fecha, mes, anio, localidad, negativas, patente, desde, hasta }
+ * desde/hasta (YYYY-MM-DD) tienen prioridad sobre mes/año y fecha rápida.
+ */
+export function usePesadasInfinite(enabled = true, refreshTrigger = 0, filtros = {}) {
+  const {
+    sentido: sentidoFilter = null, fecha: fechaFilter = null, mes: mesFilter = null,
+    anio: anioFilter = null, localidad: localidadFilter = null, negativas: soloNegativas = false,
+    patente: patenteFilter = '', desde: desdeFilter = '', hasta: hastaFilter = '',
+  } = filtros;
   const [items,   setItems]   = useState([]);
   const [page,    setPage]    = useState(1);
   const [hasMore, setHasMore] = useState(true);
@@ -22,10 +31,14 @@ export function usePesadasInfinite(enabled = true, refreshTrigger = 0, sentidoFi
 
   // Prevent duplicate fetches
   const fetchingRef = useRef(false);
+  // Id de la última petición: al cambiar filtros se descartan las respuestas viejas
+  const requestIdRef = useRef(0);
 
   const fetchPage = useCallback(async (pageNum, append = false) => {
-    if (fetchingRef.current) return;
+    // Paginar no pisa una carga en curso; una recarga (filtros nuevos) sí la reemplaza
+    if (append && fetchingRef.current) return;
     fetchingRef.current = true;
+    const requestId = ++requestIdRef.current;
 
     if (append) setLoadingMore(true);
     else        setLoading(true);
@@ -35,9 +48,15 @@ export function usePesadasInfinite(enabled = true, refreshTrigger = 0, sentidoFi
     try {
       let url = `${API_BASE_URL}/api/pesadas/agrupadas?page=${pageNum}&limit=${PAGE_SIZE}`;
       if (sentidoFilter) url += `&sentido=${encodeURIComponent(sentidoFilter)}`;
-      if (anioFilter) url += `&anio=${encodeURIComponent(anioFilter)}`;
-      if (mesFilter) url += `&mes=${encodeURIComponent(mesFilter)}`;
-      if (!anioFilter && fechaFilter) url += `&fecha=${encodeURIComponent(fechaFilter)}`;
+      if (patenteFilter) url += `&patente=${encodeURIComponent(patenteFilter)}`;
+      if (desdeFilter || hastaFilter) {
+        if (desdeFilter) url += `&desde=${encodeURIComponent(desdeFilter)}`;
+        if (hastaFilter) url += `&hasta=${encodeURIComponent(hastaFilter)}`;
+      } else {
+        if (anioFilter) url += `&anio=${encodeURIComponent(anioFilter)}`;
+        if (mesFilter) url += `&mes=${encodeURIComponent(mesFilter)}`;
+        if (!anioFilter && fechaFilter) url += `&fecha=${encodeURIComponent(fechaFilter)}`;
+      }
       // Usuarios globales: acotar a una localidad (el backend lo ignora para usuarios locales)
       if (localidadFilter) url += `&localidad_id=${encodeURIComponent(localidadFilter)}`;
       if (soloNegativas) url += '&negativas=1';
@@ -49,6 +68,7 @@ export function usePesadasInfinite(enabled = true, refreshTrigger = 0, sentidoFi
       }
 
       const json = await res.json();
+      if (requestId !== requestIdRef.current) return;
       const newItems = json.data ?? [];
       
 
@@ -66,15 +86,18 @@ export function usePesadasInfinite(enabled = true, refreshTrigger = 0, sentidoFi
       setHasMore(hasMoreServer);
       setPage(pageNum);
     } catch (e) {
+      if (requestId !== requestIdRef.current) return;
       setError(e.message);
       setHasMore(false); 
       console.error('[usePesadasInfinite] Error:', e);
     } finally {
-      setLoading(false);
-      setLoadingMore(false);
-      fetchingRef.current = false;
+      if (requestId === requestIdRef.current) {
+        setLoading(false);
+        setLoadingMore(false);
+        fetchingRef.current = false;
+      }
     }
-  }, [sentidoFilter, fechaFilter, mesFilter, anioFilter, localidadFilter, soloNegativas]);
+  }, [sentidoFilter, fechaFilter, mesFilter, anioFilter, localidadFilter, soloNegativas, patenteFilter, desdeFilter, hastaFilter]);
 
   // Control de tiempo y duplicados
   const lastFetchRef   = useRef(0);
@@ -103,27 +126,11 @@ export function usePesadasInfinite(enabled = true, refreshTrigger = 0, sentidoFi
   }, [enabled, refreshTrigger, fetchPage]);
 
   // Reset when any filter changes
-  const prevSentidoRef = useRef(sentidoFilter);
-  const prevFechaRef = useRef(fechaFilter);
-  const prevMesRef = useRef(mesFilter);
-  const prevAnioRef = useRef(anioFilter);
-  const prevLocalidadRef = useRef(localidadFilter);
-  const prevNegativasRef = useRef(soloNegativas);
+  const filtrosKey = JSON.stringify([sentidoFilter, fechaFilter, mesFilter, anioFilter, localidadFilter, soloNegativas, patenteFilter, desdeFilter, hastaFilter]);
+  const prevFiltrosKeyRef = useRef(filtrosKey);
   useEffect(() => {
-    if (
-      prevSentidoRef.current !== sentidoFilter ||
-      prevFechaRef.current !== fechaFilter ||
-      prevMesRef.current !== mesFilter ||
-      prevAnioRef.current !== anioFilter ||
-      prevLocalidadRef.current !== localidadFilter ||
-      prevNegativasRef.current !== soloNegativas
-    ) {
-      prevNegativasRef.current = soloNegativas;
-      prevSentidoRef.current = sentidoFilter;
-      prevFechaRef.current = fechaFilter;
-      prevMesRef.current = mesFilter;
-      prevAnioRef.current = anioFilter;
-      prevLocalidadRef.current = localidadFilter;
+    if (prevFiltrosKeyRef.current !== filtrosKey) {
+      prevFiltrosKeyRef.current = filtrosKey;
       setItems([]);
       setPage(1);
       setHasMore(true);
@@ -132,7 +139,7 @@ export function usePesadasInfinite(enabled = true, refreshTrigger = 0, sentidoFi
       loadedPagesRef.current.add(1);
       if (enabled) fetchPage(1, false);
     }
-  }, [enabled, sentidoFilter, fechaFilter, mesFilter, anioFilter, localidadFilter, soloNegativas, fetchPage]);
+  }, [enabled, filtrosKey, fetchPage]);
 
   // Load next page
   const loadMore = useCallback(() => {
