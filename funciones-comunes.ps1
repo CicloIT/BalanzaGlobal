@@ -7,6 +7,15 @@ $script:PorArrancar = @()
 
 function Paso($t) { Write-Host "`n> $t" -ForegroundColor Cyan }
 
+# Guarda en un archivo todo lo que muestra el script (queda aunque se cierre la ventana).
+function Iniciar-Registro($archivo) {
+  try {
+    New-Item -ItemType Directory -Force (Split-Path $archivo) | Out-Null
+    Start-Transcript -Path $archivo -Append | Out-Null
+    Write-Host "Registro de esta corrida: $archivo"
+  } catch { }
+}
+
 # Corta el script con error, sin dejar apagado lo que el script haya detenido.
 function Falla($t) {
   Write-Host "ERROR: $t" -ForegroundColor Red

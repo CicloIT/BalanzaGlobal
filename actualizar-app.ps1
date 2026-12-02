@@ -1,7 +1,9 @@
 # Actualiza el servidor Windows: git pull, dependencias, build del frontend y reinicio del servicio.
-# Uso (PowerShell COMO ADMINISTRADOR, desde la carpeta del repo):
+# Uso: doble clic en actualizar-app.bat (pide administrador y deja la ventana abierta), o
+# PowerShell COMO ADMINISTRADOR, desde la carpeta del repo:
 #   powershell -ExecutionPolicy Bypass -File .\actualizar-app.ps1
-# Opciones:
+# Cada corrida queda registrada en tools\logs\actualizar-app.log
+# Opciones (solo desde PowerShell):
 #   -MigracionesAplicadas   no pregunta por los .sql nuevos (ya se aplicaron con psql)
 #
 # Se puede correr de nuevo si falla: compara contra el ultimo commit desplegado con exito
@@ -20,6 +22,7 @@ $Frontend = Join-Path $Root 'Frontend'
 $Estado   = Join-Path $Root 'tools\ultimo-deploy.txt'
 . (Join-Path $Root 'funciones-comunes.ps1')
 
+Iniciar-Registro (Join-Path $Root 'tools\logs\actualizar-app.log')
 Exigir-Admin
 if (-not (Get-Service -Name $Servicio -ErrorAction SilentlyContinue)) { Falla "No existe el servicio $Servicio. Correr primero .\1-instalar-app.ps1" }
 

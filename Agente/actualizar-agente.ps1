@@ -4,9 +4,11 @@
 # Deja una copia de la version anterior en respaldo-anterior\ por si hay que volver atras.
 # No necesita la app ni el servicio balanza: en la PC del sitio solo esta esta carpeta.
 #
-# Uso (PowerShell COMO ADMINISTRADOR, desde la carpeta del agente):
+# Uso: doble clic en actualizar-agente.bat (pide administrador y deja la ventana abierta), o
+# PowerShell COMO ADMINISTRADOR, desde la carpeta del agente:
 #   powershell -ExecutionPolicy Bypass -File .\actualizar-agente.ps1
-# Opciones:
+# Cada corrida queda registrada en logs\actualizar-agente.log
+# Opciones (solo desde PowerShell):
 #   -Zip <archivo>   usa un zip ya descargado del repo (PC sin acceso a GitHub)
 #   -Rama <nombre>   rama de GitHub (por defecto master)
 #   -Volver          vuelve a la version guardada en respaldo-anterior\
@@ -25,10 +27,11 @@ $Repo     = 'CicloIT/BalanzaGlobal'
 $Respaldo = Join-Path $Root 'respaldo-anterior'
 $log      = Join-Path $Root 'logs\agente.log'
 . (Join-Path $Root 'funciones-agente.ps1')
+Iniciar-Registro (Join-Path $Root 'logs\actualizar-agente.log')
 
 # Lo que es codigo del agente (se reemplaza). Todo lo demas de la carpeta queda como esta.
 $Carpetas = @('src')
-$Archivos = @('package.json', 'package-lock.json', '*.ps1', '*.md', '.gitignore', 'sitios\ejemplo.json')
+$Archivos = @('package.json', 'package-lock.json', '*.ps1', '*.bat', '*.md', '.gitignore', 'sitios\ejemplo.json')
 
 function Version-De($dir) {
   $pkg = Join-Path $dir 'package.json'
