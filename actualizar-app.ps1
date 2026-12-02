@@ -50,12 +50,13 @@ if (-not $cambios) { Write-Host 'Sin cambios para desplegar.' }
 
 $cambiaBack  = $cambios | Where-Object { $_ -like 'Backend/*' }
 $cambiaFront = $cambios | Where-Object { $_ -like 'Frontend/*' }
-$migraciones = $cambios | Where-Object { $_ -like '*.sql' }
+# Solo migraciones (migration_*.sql): schema.sql es para instalar de cero y NO se aplica en una base con datos
+$migraciones = $cambios | Where-Object { $_ -like 'migration_*.sql' }
 
 # Antes de tocar el servicio: el backend nuevo puede necesitar la migracion para funcionar.
 if ($migraciones -and -not $MigracionesAplicadas) {
-  Write-Host "`nCambiaron estos .sql; si hay migraciones, aplicarlas con psql ANTES de seguir:`n  $($migraciones -join "`n  ")" -ForegroundColor Yellow
-  $respuesta = Read-Host 'Escribir SI para seguir (otra cosa cancela; el servicio sigue con la version anterior)'
+  Write-Host "`nHay migraciones nuevas; aplicarlas con psql ANTES de seguir (este script no las aplica):`n  $($migraciones -join "`n  ")" -ForegroundColor Yellow
+  $respuesta = Read-Host 'Ya aplicadas? Escribir SI para seguir (otra cosa cancela; el servicio sigue con la version anterior)'
   if ($respuesta -ne 'SI') { Falla 'Cancelado. Aplicar las migraciones y volver a correr este script.' }
 }
 
