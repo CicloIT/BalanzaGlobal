@@ -31,3 +31,6 @@ capturas/
 
 # Uploads de usuarios (PDF de CPE)
 src/documentos/*
+
+# Latido del servidor (historial de conexión de balanzas)
+.latido-conexiones

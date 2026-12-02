@@ -1864,6 +1864,23 @@ ALTER TABLE ONLY public.vehiculo
 
 
 --
+-- Historial de conexión de balanzas (migration_conexion_eventos.sql)
+--
+
+CREATE TABLE IF NOT EXISTS public.dispositivo_conexion_evento (
+    id bigserial PRIMARY KEY,
+    dispositivo_id integer NOT NULL REFERENCES public.configuracion_dispositivos(id) ON DELETE CASCADE,
+    enlace character varying(10) NOT NULL CHECK (enlace IN ('balanza', 'agente')),
+    conectado boolean NOT NULL,
+    detalle text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_conexion_evento_disp_fecha
+    ON public.dispositivo_conexion_evento USING btree (dispositivo_id, enlace, created_at);
+
+
+--
 -- PostgreSQL database dump complete
 --
 

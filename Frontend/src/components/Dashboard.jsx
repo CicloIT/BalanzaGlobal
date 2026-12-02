@@ -12,6 +12,7 @@ import { LoadingState } from './ui/Spinner';
 import { Select } from './ui/Field';
 import { cx } from '../lib/cx';
 import EnVivo from './EnVivo';
+import Conectividad from './Conectividad';
 
 /* ─── Formato ─────────────────────────────────────────────────────────────── */
 const kgCompleto = (kg) => `${Math.round(Number(kg) || 0).toLocaleString('es-AR')} kg`;
@@ -275,6 +276,9 @@ export default function Dashboard() {
 
       {/* En vivo: usuarios globales ven qué pasa ahora en cada localidad */}
       {isGlobal && <EnVivo localidadFiltro={localidadFiltro} />}
+
+      {/* Conectividad: cuánto estuvo conectada cada balanza (conversor y agente) y sus cortes */}
+      <Conectividad localidadFiltro={localidadFiltro} />
 
       {/* Hoy */}
       <section aria-labelledby="titulo-hoy">

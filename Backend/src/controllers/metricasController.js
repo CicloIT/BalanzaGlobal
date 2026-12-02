@@ -326,3 +326,132 @@ export const getEnVivo = async (req, res) => {
     sendScopeError(res, error);
   }
 };
+
+// ─── Conectividad de balanzas ────────────────────────────────────────────────
+// GET /api/metricas/conectividad?dias=1|7|30[&localidad_id=]
+// Por balanza del alcance y por enlace ('balanza' = lecturas del conversor, 'agente' = agente↔central):
+// % de tiempo conectado en el período, cantidad de cortes, corte más largo, estado actual y desde
+// cuándo, tramos para la línea de tiempo y los últimos cortes con su motivo.
+const DIAS_PERMITIDOS = [1, 7, 30];
+const MAX_CORTES = 20;
+
+// "Servidor detenido" lo escribe el backend al arrancar (conexionEventos.js): ese lapso no se
+// sabe cómo estuvo la balanza → cuenta como "sin datos", no como corte.
+const SERVIDOR_DETENIDO = 'Servidor detenido';
+const estadoDe = (e) => (e.detalle === SERVIDOR_DETENIDO ? null : e.conectado);
+
+const calcularEnlace = (eventos, previo, desde, hasta) => {
+  // Tramos [ini, fin) con estado true | false | null (null = sin datos)
+  const tramos = [];
+  let estado = previo ? estadoDe(previo) : null;
+  let detalle = previo?.detalle ?? null;
+  let ini = desde;
+  let iniReal = previo ? previo.ts : desde;   // inicio del estado actual aunque sea anterior al período
+  for (const e of eventos) {
+    const nuevo = estadoDe(e);
+    if (nuevo === estado) continue;
+    const t = Math.max(desde, e.ts);
+    if (t > ini) tramos.push({ ini, fin: t, iniReal, conectado: estado, detalle });
+    estado = nuevo; detalle = e.detalle; ini = t; iniReal = e.ts;
+  }
+  if (hasta > ini) tramos.push({ ini, fin: hasta, iniReal, conectado: estado, detalle });
+
+  const suma = (lista) => lista.reduce((a, t) => a + (t.fin - t.ini), 0);
+  const medido = suma(tramos.filter(t => t.conectado !== null));
+  const conectadoMs = suma(tramos.filter(t => t.conectado === true));
+  // Corte = pasó de conectado a desconectado (dentro del período)
+  const cortes = tramos.filter((t, i) => t.conectado === false && i > 0 && tramos[i - 1].conectado === true);
+  const actual = tramos[tramos.length - 1];
+
+  return {
+    porcentaje: medido ? Math.round((conectadoMs / medido) * 1000) / 10 : null,
+    conectado_ms: conectadoMs,
+    medido_ms: medido,
+    cortes: cortes.length,
+    corte_mas_largo_ms: cortes.reduce((m, t) => Math.max(m, t.fin - t.ini), 0),
+    actual: actual ? { conectado: actual.conectado, desde: new Date(actual.iniReal) } : null,
+    tramos: tramos.map(t => ({
+      ini: new Date(t.ini), fin: new Date(t.fin), conectado: t.conectado,
+      detalle: t.conectado === false ? t.detalle : null,
+    })),
+    ultimos_cortes: cortes.slice(-MAX_CORTES).reverse().map(t => ({
+      ini: new Date(t.ini), fin: t.fin >= hasta ? null : new Date(t.fin), duracion_ms: t.fin - t.ini, detalle: t.detalle,
+    })),
+  };
+};
+
+export const getConectividad = async (req, res) => {
+  try {
+    const usuario = userForRead(req);
+    const dias = DIAS_PERMITIDOS.includes(Number(req.query.dias)) ? Number(req.query.dias) : 1;
+    const hasta = Date.now();
+    const desde = hasta - dias * 24 * 60 * 60 * 1000;
+    const scopeLoc = scopeSqlLiteral('cd.localidad_id', usuario);
+
+    const { rows: balanzas } = await pool.query(`
+      SELECT cd.id, cd.localidad_id, l.nombre AS localidad, cd.modo_conexion, cd.ip, cd.puerto,
+             cd.agente_ultima_conexion, cd.agente_info
+      FROM configuracion_dispositivos cd
+      JOIN localidad l ON l.id = cd.localidad_id
+      WHERE cd.tipo_dispositivo = 'balanza' AND cd.activo = true AND ${scopeLoc}
+      ORDER BY l.nombre, cd.id
+    `);
+    if (!balanzas.length) return res.json({ success: true, data: { dias, desde: new Date(desde), hasta: new Date(hasta), balanzas: [] } });
+
+    const ids = balanzas.map(b => b.id);
+    const [eventos, previos] = await Promise.all([
+      pool.query(`
+        SELECT dispositivo_id, enlace, conectado, detalle, created_at
+        FROM dispositivo_conexion_evento
+        WHERE dispositivo_id = ANY($1) AND created_at >= to_timestamp($2 / 1000.0) AND created_at <= to_timestamp($3 / 1000.0)
+        ORDER BY created_at, id
+      `, [ids, desde, hasta]),
+      pool.query(`
+        SELECT DISTINCT ON (dispositivo_id, enlace) dispositivo_id, enlace, conectado, detalle, created_at
+        FROM dispositivo_conexion_evento
+        WHERE dispositivo_id = ANY($1) AND created_at < to_timestamp($2 / 1000.0)
+        ORDER BY dispositivo_id, enlace, created_at DESC, id DESC
+      `, [ids, desde]),
+    ]);
+
+    const aEvento = (r) => ({ conectado: r.conectado, detalle: r.detalle, ts: new Date(r.created_at).getTime() });
+    const enlace = (id, nombre) => calcularEnlace(
+      eventos.rows.filter(r => r.dispositivo_id === id && r.enlace === nombre).map(aEvento),
+      (() => { const p = previos.rows.find(r => r.dispositivo_id === id && r.enlace === nombre); return p ? aEvento(p) : null; })(),
+      desde, hasta,
+    );
+
+    res.json({
+      success: true,
+      data: {
+        dias,
+        desde: new Date(desde),
+        hasta: new Date(hasta),
+        balanzas: balanzas.map(b => {
+          const e = getEstadoBalanza(b.id);
+          const agente = b.modo_conexion === 'agente';
+          return {
+            dispositivo_id: b.id,
+            localidad_id: b.localidad_id,
+            localidad: b.localidad,
+            modo: agente ? 'agente' : 'directo',
+            destino: b.ip && b.puerto ? `${b.ip}:${b.puerto}` : null,
+            ahora: { connected: Boolean(e?.connected), error: e?.error ?? null, agente_online: Boolean(e?.agente_online) },
+            agente: agente ? {
+              version: b.agente_info?.version ?? null,
+              hostname: b.agente_info?.hostname ?? null,
+              ultima_conexion: b.agente_ultima_conexion,
+            } : null,
+            balanza: enlace(b.id, 'balanza'),
+            enlace_agente: agente ? enlace(b.id, 'agente') : null,
+          };
+        }),
+      },
+    });
+  } catch (error) {
+    if (error.code === '42P01') {
+      return res.status(503).json({ success: false, message: 'Falta aplicar migration_conexion_eventos.sql en la base de datos' });
+    }
+    sendScopeError(res, error);
+  }
+};

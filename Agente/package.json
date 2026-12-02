@@ -1,6 +1,6 @@
 {
   "name": "balanza-agente",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Agente local por sitio: lee la balanza y las cámaras (NVR) por LAN y las publica al backend central por WSS",
   "type": "module",
   "main": "src/index.js",

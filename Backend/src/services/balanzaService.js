@@ -1,6 +1,7 @@
 import net from 'net';
 import pool from '../config/database.js';
 import { parseFrame, cleanFrame, splitFrames, createStabilityTracker } from '../utils/balanzaProtocol.js';
+import { registrarEstado, iniciarHistorialConexion } from './conexionEventos.js';
 
 // ─── Estado interno ───────────────────────────────────────────────────────────
 // Una entrada por balanza (configuracion_dispositivos.id)
@@ -12,6 +13,10 @@ const balanzas = new Map();
 let broadcastFn = null;   // inyectado desde server.js
 
 const RECONNECT_MS = 5000;
+const SIN_DATOS_MS = 5000;              // conectada pero sin tramas → "la balanza no envía datos"
+const SIN_DATOS_RECONECTAR_MS = 15000;  // sin tramas tanto tiempo → conexión muerta: se cierra y reconecta
+const CONECTAR_TIMEOUT_MS = 10000;
+const KEEPALIVE_TCP_MS = 10000;
 const RETRY_CONFIG_MS = 10000;
 const HISTORIAL_MS = 5 * 60 * 1000;   // cuánto se recuerdan las lecturas para validar pesadas
 
@@ -27,8 +32,16 @@ const cancelReconnect = (estado) => {
     }
 };
 
+const cancelarWatchdog = (estado) => {
+    clearTimeout(estado.watchdogTimer);
+    clearTimeout(estado.reconectarTimer);
+    estado.watchdogTimer = null;
+    estado.reconectarTimer = null;
+};
+
 const destruirSocket = (estado) => {
     cancelReconnect(estado);
+    cancelarWatchdog(estado);
     if (estado.socket) {
         estado.destroying = true;
         estado.socket.destroy();
@@ -73,6 +86,7 @@ export const ingestWeight = (dispositivoId, weight, { stable } = {}) => {
 export const setStatus = (dispositivoId, connected, error) => {
     const estado = balanzas.get(Number(dispositivoId));
     if (!estado) return;
+    registrarEstado(estado.id, 'balanza', connected, error || 'Balanza desconectada');   // solo guarda cambios
     estado.connected = connected;
     estado.error = connected ? null : (error || null);
     if (!connected) estado.stable = false;
@@ -97,6 +111,7 @@ export const attachAgent = (dispositivoId, ws) => {
         estado.agentWs.close(4409, 'Reemplazado por otra conexión del agente');
     }
     estado.agentWs = ws;
+    registrarEstado(estado.id, 'agente', true);
     console.log(`🛰️  ${etiqueta(estado)} agente conectado`);
     return true;
 };
@@ -105,6 +120,7 @@ export const detachAgent = (dispositivoId, ws) => {
     const estado = balanzas.get(Number(dispositivoId));
     if (!estado || estado.agentWs !== ws) return;
     estado.agentWs = null;
+    registrarEstado(estado.id, 'agente', false, 'Agente desconectado del central');
     console.log(`🛰️  ${etiqueta(estado)} agente desconectado`);
     setStatus(estado.id, false, 'Agente desconectado');
 };
@@ -147,16 +163,37 @@ const crearSocket = (estado) => {
     // Tras reconfigurar, el socket viejo puede emitir eventos tarde: ignorarlos
     const vigente = () => balanzas.get(estado.id) === estado;
 
+    // Si la balanza no contesta, connect() puede quedar colgado: cortar y reintentar
+    socket.setTimeout(CONECTAR_TIMEOUT_MS, () => {
+        if (!vigente() || !socket.connecting) return;
+        console.error(`❌ ${etiqueta(estado)} no aceptó la conexión en ${CONECTAR_TIMEOUT_MS / 1000} s`);
+        estado.error = 'La balanza no responde (timeout de conexión)';
+        socket.destroy();
+    });
+
     socket.on('connect', () => {
         if (!vigente()) return;
+        socket.setTimeout(0);
+        socket.setKeepAlive(true, KEEPALIVE_TCP_MS);
         console.log(`✅ ${etiqueta(estado)} conectada en ${estado.ip}:${estado.puerto}`);
         setStatus(estado.id, true);
+        armarWatchdog(estado, socket);
     });
 
     socket.on('data', (data) => {
+        if (!vigente() || estado.socket !== socket) return;
         const { frames, rest } = splitFrames(Buffer.concat([estado.buffer, data]));
         estado.buffer = rest;
-        frames.forEach(frame => ingestWeight(estado.id, parseFrame(cleanFrame(frame))));
+        for (const frame of frames) {
+            const weight = parseFrame(cleanFrame(frame));
+            if (weight === null) continue;
+            armarWatchdog(estado, socket);
+            if (!estado.connected) {
+                console.log(`✅ ${etiqueta(estado)} vuelven a llegar datos`);
+                setStatus(estado.id, true);
+            }
+            ingestWeight(estado.id, weight);
+        }
     });
 
     socket.on('error', (err) => {
@@ -166,7 +203,8 @@ const crearSocket = (estado) => {
     });
 
     socket.on('close', () => {
-        if (!vigente()) return;
+        if (!vigente() || estado.socket !== socket) return;
+        cancelarWatchdog(estado);
         setStatus(estado.id, false, estado.error);
         if (!estado.destroying) {
             console.log(`⚠️  ${etiqueta(estado)} conexión cerrada. Reintentando en ${RECONNECT_MS / 1000} s...`);
@@ -176,6 +214,24 @@ const crearSocket = (estado) => {
     });
 
     return socket;
+};
+
+// Cada trama rearma el watchdog. Sin tramas: a los SIN_DATOS_MS se marca desconectada; a los
+// SIN_DATOS_RECONECTAR_MS se cierra el socket (el 'close' reconecta). Así se recupera sola si
+// el conversor se reinició o la red se cortó sin cerrar el TCP (conexión medio abierta).
+const armarWatchdog = (estado, socket) => {
+    cancelarWatchdog(estado);
+    estado.watchdogTimer = setTimeout(() => {
+        if (estado.socket !== socket) return;
+        console.warn(`⚠️  ${etiqueta(estado)} sin tramas hace ${SIN_DATOS_MS / 1000} s`);
+        setStatus(estado.id, false, 'La balanza no envía datos');
+    }, SIN_DATOS_MS);
+    estado.reconectarTimer = setTimeout(() => {
+        if (estado.socket !== socket) return;
+        console.warn(`🔌 ${etiqueta(estado)} sin tramas hace ${SIN_DATOS_RECONECTAR_MS / 1000} s: se cierra y reconecta`);
+        estado.error = 'La balanza no envía datos';
+        socket.destroy();
+    }, SIN_DATOS_RECONECTAR_MS);
 };
 
 const conectar = (estado) => {
@@ -223,6 +279,8 @@ const registrar = (row, agentWsPrevio = null) => {
         connected: false,
         error: null,
         reconnectTimer: null,
+        watchdogTimer: null,
+        reconectarTimer: null,
         destroying: false,
     };
     balanzas.set(row.id, estado);
@@ -297,5 +355,6 @@ export const getEstadosBalanzas = () => [...balanzas.values()].map(resumen);
 // ─── Inicializar el servicio ──────────────────────────────────────────────────
 export const inicializarBalanzas = (broadcastCallback) => {
     broadcastFn = broadcastCallback;
-    cargarTodas();
+    // Primero se cierra el historial de conexión que quedó abierto al apagarse el servidor
+    iniciarHistorialConexion().finally(cargarTodas);
 };

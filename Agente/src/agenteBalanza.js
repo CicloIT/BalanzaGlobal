@@ -5,6 +5,10 @@ import { snapshots } from './nvr.js';
 
 const RECONNECT_BALANZA_MS = 5000;
 const SIN_DATOS_MS = 5000;           // conectado al conversor pero sin tramas → balanza sin datos
+const SIN_DATOS_RECONECTAR_MS = 15000; // sin tramas tanto tiempo → la conexión está muerta (conversor reiniciado,
+                                       // corte de red sin FIN/RST): se cierra y se abre una nueva
+const CONECTAR_TIMEOUT_MS = 10000;   // tope para que el conversor acepte la conexión TCP
+const KEEPALIVE_TCP_MS = 10000;      // keepalive del SO para detectar conexiones medio abiertas
 const BACKOFF_MIN_MS = 1000;
 const BACKOFF_MAX_MS = 30000;
 const REEMPLAZADO_MS = 60000;        // otro agente usa el mismo token: esperar más antes de reintentar
@@ -36,6 +40,7 @@ export class AgenteBalanza {
         this.stability = createStabilityTracker();
         this.reconnectBalanzaTimer = null;
         this.watchdogTimer = null;
+        this.reconectarTimer = null;
 
         // Último peso y envío
         this.peso = null;
@@ -64,6 +69,7 @@ export class AgenteBalanza {
         clearTimeout(this.reconnectBalanzaTimer);
         clearTimeout(this.reconnectCentralTimer);
         clearTimeout(this.watchdogTimer);
+        clearTimeout(this.reconectarTimer);
         clearTimeout(this.silencioTimer);
         clearTimeout(this.envioPendiente);
         this.socket?.destroy();
@@ -92,8 +98,18 @@ export class AgenteBalanza {
         const vigente = () => this.socket === socket;
         this.log(`📡 conectando a balanza ${destino.ip}:${destino.puerto}...`);
 
+        // Si el conversor no contesta, connect() puede quedar colgado: cortar y reintentar
+        socket.setTimeout(CONECTAR_TIMEOUT_MS, () => {
+            if (!vigente() || socket.connecting === false) return;
+            this.log(`❌ la balanza no aceptó la conexión en ${CONECTAR_TIMEOUT_MS / 1000} s`);
+            this.actualizarBalanza({ tcp: false, error: 'La balanza no responde (timeout de conexión)' });
+            socket.destroy();
+        });
+
         socket.on('connect', () => {
             if (!vigente()) return;
+            socket.setTimeout(0);
+            socket.setKeepAlive(true, KEEPALIVE_TCP_MS);
             this.log('✅ balanza conectada');
             this.actualizarBalanza({ tcp: true, error: null });
             this.armarWatchdog();
@@ -120,6 +136,7 @@ export class AgenteBalanza {
         socket.on('close', () => {
             if (!vigente()) return;
             clearTimeout(this.watchdogTimer);
+            clearTimeout(this.reconectarTimer);
             this.actualizarBalanza({ tcp: false });
             if (this.detenido) return;
             this.log(`⚠️  conexión a balanza cerrada. Reintentando en ${RECONNECT_BALANZA_MS / 1000} s...`);
@@ -128,12 +145,23 @@ export class AgenteBalanza {
         socket.connect(destino.puerto, destino.ip);
     }
 
+    // Cada trama rearma dos timers: a los SIN_DATOS_MS se avisa "sin datos"; a los
+    // SIN_DATOS_RECONECTAR_MS se da la conexión por muerta y se reconecta. Sin esto, si el
+    // conversor se reinicia o se corta la red sin cerrar el TCP, el socket queda abierto
+    // para siempre sin recibir nada y había que reiniciar el agente a mano.
     armarWatchdog() {
         clearTimeout(this.watchdogTimer);
+        clearTimeout(this.reconectarTimer);
+        const socket = this.socket;
         this.watchdogTimer = setTimeout(() => {
             this.log(`⚠️  sin tramas de la balanza hace ${SIN_DATOS_MS / 1000} s`);
             this.actualizarBalanza({ sinDatos: true, error: 'La balanza no envía datos' });
         }, SIN_DATOS_MS);
+        this.reconectarTimer = setTimeout(() => {
+            if (this.socket !== socket || this.detenido) return;
+            this.log(`🔌 sin tramas hace ${SIN_DATOS_RECONECTAR_MS / 1000} s: se cierra la conexión y se reconecta`);
+            socket.destroy();   // 'close' programa la reconexión
+        }, SIN_DATOS_RECONECTAR_MS);
     }
 
     actualizarBalanza({ tcp, sinDatos, error }) {

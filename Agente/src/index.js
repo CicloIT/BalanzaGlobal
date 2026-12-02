@@ -3,7 +3,30 @@
 // Uso: node src/index.js sitios/<sitio>.json     (o AGENTE_CONFIG=ruta.json)
 import fs from 'fs';
 import path from 'path';
+import { spawn } from 'child_process';
 import { AgenteBalanza } from './agenteBalanza.js';
+
+// Corriendo en una consola de Windows con "Edición rápida" activada, un clic en la ventana
+// la pone en modo selección y CONGELA el proceso (console.log queda bloqueado) hasta que se
+// apreta Enter/Esc: el agente parece colgado y no se reconecta. Se la desactiva para esta
+// consola (no toca la configuración de Windows). Como servicio (NSSM) no hay consola: no aplica.
+const desactivarEdicionRapida = () => {
+    if (process.platform !== 'win32' || !process.stdin.isTTY) return;
+    const ps = `
+$sig = '[DllImport("kernel32.dll")] public static extern System.IntPtr GetStdHandle(int h);
+[DllImport("kernel32.dll")] public static extern bool GetConsoleMode(System.IntPtr h, out uint m);
+[DllImport("kernel32.dll")] public static extern bool SetConsoleMode(System.IntPtr h, uint m);'
+$k = Add-Type -MemberDefinition $sig -Name K -Namespace Agente -PassThru
+$h = $k::GetStdHandle(-10); $m = 0
+if ($k::GetConsoleMode($h, [ref]$m)) { [void]$k::SetConsoleMode($h, (($m -band (-bnot 0x40)) -bor 0x80)) }`;
+    try {
+        const hijo = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], {
+            stdio: ['inherit', 'ignore', 'ignore'], windowsHide: true,
+        });
+        hijo.on('error', () => {});
+    } catch { /* sin powershell: seguir igual */ }
+};
+desactivarEdicionRapida();
 
 const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 

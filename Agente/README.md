@@ -15,6 +15,10 @@ El sitio no necesita IP pública ni puertos abiertos.
   (el agente reconecta en vivo). Si el archivo del sitio trae `ip/puerto`, se ignoran con un aviso.
 - El agente calcula si el peso está **estable** (sin variación durante 1,5 s) y lo envía junto al peso.
 - Sin internet (nivel 1): sigue leyendo la balanza, descarta pesos y reconecta solo (backoff 1→30 s).
+- Conversor reiniciado o corte de red sin cierre del TCP (v0.3.0): si no llegan tramas en 15 s cierra la
+  conexión y abre una nueva (antes quedaba colgado y había que reiniciar el agente). Timeout de conexión 10 s.
+- Corriendo en una consola (no como servicio), al arrancar desactiva la "Edición rápida" de esa ventana: con
+  ella, un clic en la consola congelaba el proceso hasta apretar Enter. Igual conviene correrlo como servicio.
   La pantalla muestra "Agente desconectado" y no se puede registrar pesada automática.
 - Dos agentes con el mismo token: el último reemplaza al anterior (cierre 4409).
 - Cámaras: el central manda `NVR_SNAPSHOTS` con los datos de la grabadora de la localidad (vista
