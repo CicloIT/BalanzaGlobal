@@ -9,6 +9,8 @@
 //     Renglones: [0] estado  [1] PESO  [2] estado
 //  C) Bloque STX ... ETX con un solo renglón, que es el peso:
 //     02 "      -180\r\n" 03
+//  D) Como C pero con byte(s) de estado antes del peso:
+//     02 20 D0 "       0\r\n" 03   → peso = número al final del renglón
 
 const STX = 0x02;
 const ETX = 0x03;
@@ -24,12 +26,16 @@ export const parseFrame = (clean) => {
         return aEntero(parts[2]);
     }
     const renglones = clean.split('\n').map(l => l.trim()).filter(Boolean);
-    const raw = renglones.length === 1 ? renglones[0] : renglones[1];   // C: único renglón; B: el segundo
-    return raw !== undefined ? aEntero(raw.replace(/\s+/g, '')) : null;
+    const raw = renglones.length === 1 ? renglones[0] : renglones[1];   // C/D: único renglón; B: el segundo
+    if (raw === undefined) return null;
+    // D: puede venir un byte de estado antes del peso (ej. 0xD0): tomar el número final del renglón.
+    const m = raw.replace(/\s+/g, '').match(/-?\d+$/);
+    return m ? aEntero(m[0]) : null;
 };
 
 // Limpia una trama cruda: saca STX/ETX/CR. Deja los LF (separan renglones del formato B).
-export const cleanFrame = (frame) => frame.toString('ascii').replace(/[\x02\x03\r]/g, '').trim();
+// latin1 (no ascii): 'ascii' le quita el bit alto a los bytes de estado y 0xB0..0xB9 se volverían dígitos.
+export const cleanFrame = (frame) => frame.toString('latin1').replace(/[\x02\x03\r]/g, '').trim();
 
 // Separa un buffer acumulado en tramas. Devuelve { frames, rest }.
 // Si aparece un STX antes del próximo LF, la trama va hasta el ETX (formato B);
