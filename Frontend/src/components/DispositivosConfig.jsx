@@ -27,6 +27,8 @@ export default function DispositivosConfig() {
     const toast = useToast();
     // Usuario global: elige qué localidad configura
     const [localidades, setLocalidades] = useState([]);
+    // Balanzas de todas las localidades (con su formato de trama, para copiarlo)
+    const [balanzas, setBalanzas] = useState([]);
     const [localidadSel, setLocalidadSel] = useState(null);
 
     const [loading, setLoading] = useState(false);
@@ -71,18 +73,24 @@ export default function DispositivosConfig() {
         }
     };
 
+    const fetchBalanzas = async () => {
+        try {
+            const res = await fetch(`${API_BASE_URL}/api/config/balanzas`, { headers: getAuthHeaders() });
+            const data = await res.json();
+            if (data.success && data.data) setBalanzas(data.data);
+            return data.data ?? [];
+        } catch (err) {
+            console.error(err);
+            return [];
+        }
+    };
+
     useEffect(() => {
-        if (!isGlobal) return;
         (async () => {
-            try {
-                const res = await fetch(`${API_BASE_URL}/api/config/balanzas`, { headers: getAuthHeaders() });
-                const data = await res.json();
-                if (data.success && data.data?.length) {
-                    setLocalidades(data.data.map(b => ({ id: b.localidad_id, nombre: b.localidad_nombre })));
-                    setLocalidadSel(data.data[0].localidad_id);
-                }
-            } catch (err) {
-                console.error(err);
+            const lista = await fetchBalanzas();
+            if (isGlobal && lista.length) {
+                setLocalidades(lista.map(b => ({ id: b.localidad_id, nombre: b.localidad_nombre })));
+                setLocalidadSel(lista[0].localidad_id);
             }
         })();
     }, [isGlobal]);
@@ -195,6 +203,7 @@ export default function DispositivosConfig() {
             if (data.success) {
                 toast.success(tipo === "balanza" ? "Balanza actualizada" : "Grabadora actualizada");
                 fetchConfig();
+                if (tipo === "balanza") fetchBalanzas();
             } else {
                 throw new Error(data.message);
             }
@@ -345,6 +354,9 @@ export default function DispositivosConfig() {
                                             isGlobal={isGlobal}
                                             esAgente={esAgente}
                                             agenteVersion={config.balanza.agente_info?.version}
+                                            otrasLocalidades={balanzas
+                                                .filter(b => b.localidad_id !== localidadId)
+                                                .map(b => ({ id: b.localidad_id, nombre: b.localidad_nombre, formato: b.formato_trama }))}
                                         />
                                     </div>
                                 )}
