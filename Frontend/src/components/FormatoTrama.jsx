@@ -11,13 +11,38 @@ import { Field, Input, Select } from "./ui/Field";
 
 const FORMATO_AUTO = { fin: "auto", tipo: "auto" };
 
-const PLANTILLAS = [
-    { id: "auto", nombre: "Automático (formatos conocidos)", formato: FORMATO_AUTO },
-    { id: "pipes", nombre: "Campos separados por | (peso en el 3.º)", formato: { fin: "lf", tipo: "campo", separador: "|", campo: 3 } },
-    { id: "bloque", nombre: "Bloque STX…ETX, peso en el 1.er renglón", formato: { fin: "etx", tipo: "renglon", renglon: 1 } },
-    { id: "kg", nombre: "Texto con kg al final (ej. ST,GS,+001234kg), fin CR", formato: { fin: "cr", tipo: "regex", regex: "([-+]?\\s*\\d+(?:\\.\\d+)?)\\s*kg" } },
-    { id: "invertido", nombre: "Invertido separado por = (ej. =081.000)", formato: { fin: "caracter", caracter: "=", tipo: "regex", regex: "[\\d.]+", invertir: true } },
+// Automático reconoce los formatos de los cabezales que ya están instalados (ver balanzaProtocol.js).
+// Los ejemplos son puntos de partida para un cabezal que el automático no entiende.
+const EJEMPLOS = [
+    { id: "auto", nombre: "Automático (reconoce los cabezales que ya usamos)", formato: FORMATO_AUTO },
+    { id: "kg", nombre: "Ejemplo: texto con kg al final (ST,GS,+001234kg)", formato: { fin: "cr", tipo: "regex", regex: "([-+]?\\s*\\d+(?:\\.\\d+)?)\\s*kg" } },
+    { id: "invertido", nombre: "Ejemplo: número al revés separado por = (=081.000)", formato: { fin: "caracter", caracter: "=", tipo: "regex", regex: "[\\d.]+", invertir: true } },
 ];
+
+// Forma comparable de un formato: null = automático, sin importar orden de claves ni "3" vs 3
+const canonico = (f) => {
+    const x = { ...FORMATO_AUTO, ...(f || {}) };
+    if (!x.invertir) delete x.invertir;
+    if (x.factor === undefined || x.factor === "" || Number(x.factor) === 1) delete x.factor;
+    return JSON.stringify(Object.keys(x).sort().map(k => [k, String(x[k])]));
+};
+
+const FIN_CORTO = { auto: "", lf: "fin LF", cr: "fin CR", etx: "fin ETX" };
+
+// Descripción en palabras: "Automático", "campo 3 separado por | · fin LF · ×1000"
+const resumirFormato = (f) => {
+    const x = { ...FORMATO_AUTO, ...(f || {}) };
+    const partes = [];
+    if (x.tipo === "auto") partes.push("Automático");
+    else if (x.tipo === "campo") partes.push(`campo ${x.campo} separado por ${x.separador}`);
+    else if (x.tipo === "renglon") partes.push(`renglón ${x.renglon}`);
+    else if (x.tipo === "posicion") partes.push(`posición ${x.desde} (${x.largo} caracteres)`);
+    else if (x.tipo === "regex") partes.push("expresión regular");
+    partes.push(x.fin === "caracter" ? `fin "${x.caracter}"` : FIN_CORTO[x.fin]);
+    if (x.invertir) partes.push("al revés");
+    if (x.factor && Number(x.factor) !== 1) partes.push(`×${x.factor}`);
+    return partes.filter(Boolean).join(" · ");
+};
 
 const FINES = [
     ["auto", "Automático (LF o bloque STX…ETX)"],
@@ -44,7 +69,7 @@ const versionMenor = (v) => {
 
 const fmtPeso = (p) => (p === null ? "—" : `${p.toLocaleString("es-AR")} kg`);
 
-export default function FormatoTrama({ value, onChange, localidadId, isGlobal, esAgente, agenteVersion }) {
+export default function FormatoTrama({ value, onChange, localidadId, isGlobal, esAgente, agenteVersion, otrasLocalidades = [] }) {
     const f = value || FORMATO_AUTO;
     const [muestra, setMuestra] = useState(null);   // { muestra(base64), visible, bytes, origen, ts }
     const [leyendo, setLeyendo] = useState(false);
@@ -52,9 +77,14 @@ export default function FormatoTrama({ value, onChange, localidadId, isGlobal, e
     const [prueba, setPrueba] = useState(null);     // { tramas, leidas, total_tramas, resto } | { error }
 
     const set = (campo, valor) => onChange({ ...f, [campo]: valor });
-    const aplicarPlantilla = (id) => {
-        const p = PLANTILLAS.find(x => x.id === id);
-        if (p) onChange({ ...p.formato });
+    const copiarDe = (valor) => {
+        if (valor.startsWith("loc:")) {
+            const loc = otrasLocalidades.find(l => String(l.id) === valor.slice(4));
+            if (loc) onChange({ ...FORMATO_AUTO, ...(loc.formato || {}) });
+            return;
+        }
+        const ej = EJEMPLOS.find(x => x.id === valor);
+        if (ej) onChange({ ...ej.formato });
     };
 
     const leerMuestra = async () => {
@@ -99,7 +129,8 @@ export default function FormatoTrama({ value, onChange, localidadId, isGlobal, e
     }, [clave, muestra]);
 
     const agenteViejo = esAgente && agenteVersion && versionMenor(agenteVersion);
-    const plantillaActual = PLANTILLAS.find(p => JSON.stringify(p.formato) === clave)?.id ?? "";
+    const actual = canonico(f);
+    const iguales = otrasLocalidades.filter(l => canonico(l.formato) === actual).map(l => l.nombre);
 
     return (
         <div className="space-y-4">
@@ -118,12 +149,26 @@ export default function FormatoTrama({ value, onChange, localidadId, isGlobal, e
                 </Alert>
             )}
 
-            <Field label="Plantilla" hint="Carga una configuración típica; después se puede ajustar.">
-                <Select value={plantillaActual} onChange={(e) => aplicarPlantilla(e.target.value)}>
-                    {!plantillaActual && <option value="">Personalizado</option>}
-                    {PLANTILLAS.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+            <Field label="Copiar configuración de" hint="Si el cabezal es igual al de otra localidad, copiá la suya.">
+                <Select value="" onChange={(e) => copiarDe(e.target.value)}>
+                    <option value="" disabled>Elegir…</option>
+                    {otrasLocalidades.length > 0 && (
+                        <optgroup label="Otra localidad">
+                            {otrasLocalidades.map(l => (
+                                <option key={l.id} value={`loc:${l.id}`}>{l.nombre} — {resumirFormato(l.formato)}</option>
+                            ))}
+                        </optgroup>
+                    )}
+                    <optgroup label="Para un cabezal nuevo">
+                        {EJEMPLOS.map(p => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+                    </optgroup>
                 </Select>
             </Field>
+
+            <p className="-mt-2 text-sm text-fg">
+                Configuración actual: <span className="font-medium">{resumirFormato(f)}</span>
+                {iguales.length > 0 && <span className="text-fg-subtle"> · igual que {iguales.join(", ")}</span>}
+            </p>
 
             <div className="grid gap-4 sm:grid-cols-2">
                 <Field label="Fin de cada trama">

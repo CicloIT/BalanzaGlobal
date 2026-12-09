@@ -222,7 +222,7 @@ export const getBalanzas = async (req, res) => {
         const scope = scopeSql('cd.localidad_id', req.user, 1);
         const result = await pool.query(`
             SELECT cd.id, cd.localidad_id, l.nombre AS localidad_nombre,
-                   cd.modo_conexion, cd.agente_ultima_conexion
+                   cd.modo_conexion, cd.agente_ultima_conexion, cd.formato_trama
             FROM configuracion_dispositivos cd
             JOIN localidad l ON l.id = cd.localidad_id
             WHERE cd.tipo_dispositivo = 'balanza' AND cd.activo = true
