@@ -14,9 +14,12 @@ import {
 //                   { type:'STATUS', connected, error? }     estado del TCP a la balanza
 //                   { type:'WEIGHT', weight, stable }
 //                   { type:'NVR_RESULT', req_id, resultados:[{ canal, ok, jpg?(base64), bytes?, error? }] }
+//                   { type:'MUESTRA', req_id, datos(base64), ts }   últimos bytes crudos de la balanza
 //                   (el agente solo envía después de recibir WELCOME)
-// central → agente: { type:'WELCOME', dispositivo_id, localidad_id, config:{ ip, puerto } }
-//                   { type:'CONFIG', config:{ ip, puerto } }  cuando se edita la balanza
+// central → agente: { type:'WELCOME', dispositivo_id, localidad_id, config:{ ip, puerto, formato } }
+//                   { type:'CONFIG', config:{ ip, puerto, formato } }  cuando se edita la balanza
+//                   (formato = formato de trama, ver utils/balanzaProtocol.js; agente < 0.4.0 lo ignora)
+//                   { type:'PEDIR_MUESTRA', req_id }       bytes crudos para configurar el formato (agente ≥ 0.4.0)
 //                   { type:'NVR_SNAPSHOTS', req_id, nvr:{ ip, puerto, usuario, password, marca },
 //                     canales, timeout_ms, min_bytes }      fotos del NVR de la LAN del sitio (agente ≥ 0.2.0)
 // La ip/puerto de la balanza y los datos de la grabadora vienen siempre de configuracion_dispositivos.
@@ -24,13 +27,15 @@ import {
 const PING_MS = 15000;
 const ULTIMA_CONEXION_MS = 60000;
 const NVR_VERSION_MIN = [0, 2, 0];
+export const FORMATO_VERSION_MIN = [0, 4, 0];   // agentes que entienden formato_trama y PEDIR_MUESTRA
+const MUESTRA_TIMEOUT_MS = 8000;
 const NVR_MARGEN_MS = 5000;          // además del timeout que usa el agente con el NVR
 const NVR_CONCURRENCIA = 8;          // el agente pide de a 8 canales a la vez (Agente/src/nvr.js)
 
 // Pedidos al agente esperando respuesta: req_id → { ws, resolve, reject, timer }
 const pendientes = new Map();
 
-const versionMenor = (version, min) => {
+export const versionMenor = (version, min) => {
     const partes = String(version || '0').split('.').map(n => parseInt(n, 10) || 0);
     for (let i = 0; i < min.length; i++) {
         if ((partes[i] ?? 0) !== min[i]) return (partes[i] ?? 0) < min[i];
@@ -78,6 +83,25 @@ export const pedirSnapshotsAgente = (ws, nvr, canales, { timeoutMs = 15000, minB
             nvr: { ip: nvr.ip, puerto: nvr.puerto ?? null, usuario: nvr.usuario, password: nvr.password, marca: nvr.marca },
             canales, timeout_ms: timeoutMs, min_bytes: minBytes,
         }));
+    });
+
+// Pide al agente los últimos bytes crudos que leyó de la balanza. Resuelve { datos: Buffer, ts }.
+export const pedirMuestraAgente = (ws) =>
+    new Promise((resolve, reject) => {
+        if (!ws || ws.readyState !== ws.OPEN) return reject(new Error('Agente del sitio desconectado'));
+        if (versionMenor(ws.info?.version, FORMATO_VERSION_MIN)) {
+            return reject(new Error(`Agente desactualizado (v${ws.info?.version ?? '?'}): leer los datos crudos requiere v${FORMATO_VERSION_MIN.join('.')} o superior`));
+        }
+        const req_id = crypto.randomUUID();
+        const timer = setTimeout(() => {
+            pendientes.delete(req_id);
+            reject(new Error('El agente no respondió a tiempo'));
+        }, MUESTRA_TIMEOUT_MS);
+        pendientes.set(req_id, {
+            ws, timer, reject,
+            resolve: (msg) => resolve({ datos: Buffer.from(String(msg.datos || ''), 'base64'), ts: msg.ts ?? null }),
+        });
+        ws.send(JSON.stringify({ type: 'PEDIR_MUESTRA', req_id }));
     });
 
 export const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
@@ -133,6 +157,14 @@ const procesarMensaje = (ws, raw) => {
             clearTimeout(p.timer);
             pendientes.delete(msg.req_id);
             p.resolve(msg.resultados);
+            break;
+        }
+        case 'MUESTRA': {
+            const p = pendientes.get(msg.req_id);
+            if (!p || p.ws !== ws) break;
+            clearTimeout(p.timer);
+            pendientes.delete(msg.req_id);
+            p.resolve(msg);
             break;
         }
         case 'HELLO':

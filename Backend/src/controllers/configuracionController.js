@@ -1,8 +1,9 @@
 import pool from "../config/database.js";
-import { reconectarBalanza, getEstadoBalanza, expulsarAgente, modoBalanzaDeLocalidad, getAgenteDeLocalidad } from "../services/balanzaService.js";
+import { reconectarBalanza, getEstadoBalanza, expulsarAgente, modoBalanzaDeLocalidad, getAgenteDeLocalidad, getMuestraDirecta, getAgenteWs } from "../services/balanzaService.js";
+import { normalizarFormato, FormatoInvalidoError, splitFrames, leerPeso, textoPlano, FORMATO_AUTO } from "../utils/balanzaProtocol.js";
 import { invalidarCacheCanales, CANAL_MAX } from "./camarasController.js";
 import { moduloCamarasHabilitado, assertModuloCamaras } from "../utils/modulos.js";
-import { hashToken, generarTokenAgente } from "../services/agenteGateway.js";
+import { hashToken, generarTokenAgente, pedirMuestraAgente } from "../services/agenteGateway.js";
 import { scopeSql, userForRead, resolveLocalidadForWrite, sendScopeError, ScopeError } from "../utils/scope.js";
 
 const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
@@ -25,6 +26,18 @@ const parsearCanales = (valor) => {
     return canales.size ? [...canales].sort((a, b) => a - b) : null;
 };
 
+// undefined = no tocar; null/auto = sin formato (auto); objeto = formato validado
+const parsearFormato = (valor) => {
+    if (valor === undefined) return undefined;
+    try {
+        const f = normalizarFormato(valor);
+        return f.fin === 'auto' && f.tipo === 'auto' && !f.factor ? null : f;
+    } catch (err) {
+        if (err instanceof FormatoInvalidoError) throw new ScopeError(err.message, 400);
+        throw err;
+    }
+};
+
 const validarDestino = ({ ip, puerto }) => {
     if (ip !== undefined && ip !== null && !IPV4.test(String(ip).trim())) {
         throw new ScopeError("IP inválida (formato IPv4, ej: 192.168.1.50)", 400);
@@ -43,7 +56,7 @@ export const getConfiguracion = async (req, res) => {
         const result = await pool.query(`
             -- La contraseña (del NVR) nunca sale al navegador: solo si hay una cargada
             SELECT id, tipo_dispositivo, ip, puerto, usuario, COALESCE(contraseña, '') <> '' AS con_password,
-                   activo, localidad_id, marca, canales,
+                   activo, localidad_id, marca, canales, formato_trama,
                    modo_conexion, agente_ultima_conexion, agente_info,
                    agente_token_hash IS NOT NULL AS con_token
             FROM configuracion_dispositivos
@@ -80,11 +93,12 @@ export const getConfiguracion = async (req, res) => {
 
 export const updateConfiguracion = async (req, res) => {
     const tipo = req.params.tipo.toLowerCase();
-    const { ip, puerto, usuario, contraseña, activo, marca, canales: canalesBody, localidad_id: bodyLocalidadId } = req.body;
+    const { ip, puerto, usuario, contraseña, activo, marca, canales: canalesBody, formato_trama, localidad_id: bodyLocalidadId } = req.body;
 
     try {
         if (!['balanza', 'grabadora'].includes(tipo)) throw new ScopeError("Tipo de dispositivo inválido", 400);
         validarDestino({ ip, puerto });
+        const formato = tipo === 'balanza' ? parsearFormato(formato_trama) : undefined;
         // Usuario con localidad fija → usa la suya. Usuario global → localidad_id del body, dentro de su empresa.
         const localidadId = await resolveLocalidadForWrite(req, bodyLocalidadId);
 
@@ -124,11 +138,13 @@ export const updateConfiguracion = async (req, res) => {
                 contraseña = COALESCE($4, contraseña),
                 activo = COALESCE($5, activo),
                 marca = COALESCE($6, marca),
+                formato_trama = CASE WHEN $9 THEN $10::jsonb ELSE formato_trama END,
                 fecha_actualizacion = NOW()
             WHERE tipo_dispositivo = $7
               AND localidad_id = $8
             RETURNING *
-        `, [ip?.trim() || null, puerto, usuario, contraseña, activo, null, tipo, localidadId]);
+        `, [ip?.trim() || null, puerto, usuario, contraseña, activo, null, tipo, localidadId,
+            formato !== undefined, formato ? JSON.stringify(formato) : null]);
 
         if (!result.rows.length) {
             return res.status(404).json({
@@ -225,6 +241,84 @@ export const getBalanzas = async (req, res) => {
             };
         });
         res.json({ success: true, data });
+    } catch (error) {
+        sendScopeError(res, error);
+    }
+};
+
+// ─── Formato de trama ─────────────────────────────────────────────────────────
+const MUESTRA_MAX_BYTES = 8192;
+const TRAMAS_MAX = 20;
+const NOMBRES_CONTROL = { 0x02: 'STX', 0x03: 'ETX', 0x0a: 'LF', 0x0d: 'CR', 0x09: 'TAB', 0x00: 'NUL' };
+
+// Bytes → texto legible: los de control y los no imprimibles van entre ⟨ ⟩ (⟨STX⟩, ⟨D0⟩)
+const visible = (buf) => [...buf].map(b => {
+    if (b >= 0x20 && b <= 0x7e) return String.fromCharCode(b);
+    return `⟨${NOMBRES_CONTROL[b] ?? b.toString(16).toUpperCase().padStart(2, '0')}⟩`;
+}).join('');
+
+// GET /api/config/balanza/muestra?localidad_id= — últimos bytes crudos que mandó la balanza
+// (directo: los guarda el backend; agente: se le piden al agente, v0.4.0+)
+export const getMuestraBalanza = async (req, res) => {
+    try {
+        const localidadId = await resolveLocalidadForWrite(req, req.query?.localidad_id);
+        const { rows } = await pool.query(`
+            SELECT id, modo_conexion FROM configuracion_dispositivos
+            WHERE tipo_dispositivo = 'balanza' AND localidad_id = $1 AND activo = true
+        `, [localidadId]);
+        if (!rows.length) return res.status(404).json({ success: false, message: "La localidad no tiene balanza configurada" });
+        const { id, modo_conexion } = rows[0];
+        let muestra;
+        if (modo_conexion === 'agente') {
+            try {
+                muestra = await pedirMuestraAgente(getAgenteWs(id));
+            } catch (err) {
+                throw new ScopeError(err.message, 409);
+            }
+        } else {
+            muestra = getMuestraDirecta(id);
+            if (!muestra) throw new ScopeError("La balanza no está cargada en este servidor", 409);
+        }
+        res.json({
+            success: true,
+            data: {
+                origen: modo_conexion,
+                bytes: muestra.datos.length,
+                ts: muestra.ts,
+                muestra: muestra.datos.toString('base64'),
+                visible: visible(muestra.datos),
+            },
+        });
+    } catch (error) {
+        sendScopeError(res, error);
+    }
+};
+
+// POST /api/config/balanza/probar-formato { muestra (base64), formato } — aplica el formato a la
+// muestra y devuelve cada trama con el peso leído. No guarda nada.
+export const probarFormato = async (req, res) => {
+    try {
+        const datos = Buffer.from(String(req.body?.muestra || ''), 'base64');
+        if (!datos.length) throw new ScopeError("No hay datos de la balanza para probar", 400);
+        if (datos.length > MUESTRA_MAX_BYTES) throw new ScopeError("Muestra demasiado grande", 400);
+        const formato = parsearFormato(req.body?.formato ?? null) ?? FORMATO_AUTO;
+        const { frames, rest } = splitFrames(datos, formato);
+        // La primera trama suele venir cortada (la muestra empieza en cualquier byte): se avisa
+        const tramas = frames.slice(-TRAMAS_MAX).map(frame => ({
+            visible: visible(frame),
+            texto: textoPlano(frame),
+            peso: leerPeso(frame, formato),
+        }));
+        res.json({
+            success: true,
+            data: {
+                formato,
+                total_tramas: frames.length,
+                tramas,
+                leidas: tramas.filter(t => t.peso !== null).length,
+                resto: visible(rest),
+            },
+        });
     } catch (error) {
         sendScopeError(res, error);
     }
