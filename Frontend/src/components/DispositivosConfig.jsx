@@ -9,9 +9,10 @@ import Badge from "./ui/Badge";
 import Alert from "./ui/Alert";
 import { Field, Input, Select } from "./ui/Field";
 import { LoadingState } from "./ui/Spinner";
+import FormatoTrama from "./FormatoTrama";
 
 const CONFIG_VACIA = {
-    balanza: { ip: "", puerto: "" },
+    balanza: { ip: "", puerto: "", formato_trama: null },
     // canales: texto "1,2,5-8"; vacío = detección automática.
     // contraseña: solo la nueva que se escribe (el backend nunca devuelve la guardada)
     grabadora: { ip: "", puerto: "", usuario: "", contraseña: "", marca: "hikvision", canales: "" },
@@ -335,6 +336,18 @@ export default function DispositivosConfig() {
                                         <Input value={config.balanza.puerto} onChange={(e) => handleChange("balanza", "puerto", e.target.value)} placeholder="6000" inputMode="numeric" className="font-mono" />
                                     </Field>
                                 </div>
+                                {config.balanza.id && (
+                                    <div className="border-t border-line pt-5">
+                                        <FormatoTrama
+                                            value={config.balanza.formato_trama}
+                                            onChange={(f) => handleChange("balanza", "formato_trama", f)}
+                                            localidadId={localidadId}
+                                            isGlobal={isGlobal}
+                                            esAgente={esAgente}
+                                            agenteVersion={config.balanza.agente_info?.version}
+                                        />
+                                    </div>
+                                )}
                                 <Button type="submit" variant="primary" icon={Save} loading={saving === "balanza"} disabled={Boolean(saving)}>
                                     Guardar balanza
                                 </Button>

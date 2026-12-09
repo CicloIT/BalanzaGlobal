@@ -1,6 +1,6 @@
 import net from 'net';
 import pool from '../config/database.js';
-import { parseFrame, cleanFrame, splitFrames, createStabilityTracker } from '../utils/balanzaProtocol.js';
+import { crearLector, crearMuestra, createStabilityTracker } from '../utils/balanzaProtocol.js';
 import { registrarEstado, iniciarHistorialConexion } from './conexionEventos.js';
 
 // ─── Estado interno ───────────────────────────────────────────────────────────
@@ -19,6 +19,7 @@ const CONECTAR_TIMEOUT_MS = 10000;
 const KEEPALIVE_TCP_MS = 10000;
 const RETRY_CONFIG_MS = 10000;
 const HISTORIAL_MS = 5 * 60 * 1000;   // cuánto se recuerdan las lecturas para validar pesadas
+const ERROR_FORMATO = 'Llegan datos pero no se entiende el peso: revisar el formato de trama';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 const broadcast = (estado, msg) => {
@@ -153,8 +154,19 @@ export const getAgenteDeLocalidad = (localidadId) => {
 
 export const getConfigBalanza = (dispositivoId) => {
     const estado = balanzas.get(Number(dispositivoId));
-    return estado ? { ip: estado.ip, puerto: estado.puerto } : null;
+    return estado ? configParaAgente(estado) : null;
 };
+
+// Lo que el agente necesita de la balanza: destino TCP y cómo leer las tramas (agente ≥ 0.4.0)
+const configParaAgente = (estado) => ({ ip: estado.ip, puerto: estado.puerto, formato: estado.lector.formato });
+
+// Últimos bytes crudos que mandó la balanza (modo directo). Modo agente: los pide agenteGateway.
+export const getMuestraDirecta = (dispositivoId) => {
+    const estado = balanzas.get(Number(dispositivoId));
+    return estado?.modo === 'directo' ? estado.muestra.obtener() : null;
+};
+
+export const getAgenteWs = (dispositivoId) => balanzas.get(Number(dispositivoId))?.agentWs ?? null;
 
 // ─── Socket TCP por balanza (modo directo) ────────────────────────────────────
 const crearSocket = (estado) => {
@@ -182,10 +194,12 @@ const crearSocket = (estado) => {
 
     socket.on('data', (data) => {
         if (!vigente() || estado.socket !== socket) return;
-        const { frames, rest } = splitFrames(Buffer.concat([estado.buffer, data]));
+        estado.muestra.agregar(data);
+        estado.ultimoDatoTs = Date.now();
+        const { frames, rest } = estado.lector.separar(Buffer.concat([estado.buffer, data]));
         estado.buffer = rest;
         for (const frame of frames) {
-            const weight = parseFrame(cleanFrame(frame));
+            const weight = estado.lector.leer(frame);
             if (weight === null) continue;
             armarWatchdog(estado, socket);
             if (!estado.connected) {
@@ -219,15 +233,20 @@ const crearSocket = (estado) => {
 // Cada trama rearma el watchdog. Sin tramas: a los SIN_DATOS_MS se marca desconectada; a los
 // SIN_DATOS_RECONECTAR_MS se cierra el socket (el 'close' reconecta). Así se recupera sola si
 // el conversor se reinició o la red se cortó sin cerrar el TCP (conexión medio abierta).
+// Si siguen llegando bytes pero ninguno da un peso, el problema es el formato: no se reconecta.
+const llegaronDatos = (estado) => Date.now() - (estado.ultimoDatoTs ?? 0) < SIN_DATOS_MS;
+
 const armarWatchdog = (estado, socket) => {
     cancelarWatchdog(estado);
     estado.watchdogTimer = setTimeout(() => {
         if (estado.socket !== socket) return;
-        console.warn(`⚠️  ${etiqueta(estado)} sin tramas hace ${SIN_DATOS_MS / 1000} s`);
-        setStatus(estado.id, false, 'La balanza no envía datos');
+        const formato = llegaronDatos(estado);
+        console.warn(`⚠️  ${etiqueta(estado)} ${formato ? 'llegan datos pero ninguna trama da un peso' : `sin tramas hace ${SIN_DATOS_MS / 1000} s`}`);
+        setStatus(estado.id, false, formato ? ERROR_FORMATO : 'La balanza no envía datos');
     }, SIN_DATOS_MS);
     estado.reconectarTimer = setTimeout(() => {
         if (estado.socket !== socket) return;
+        if (llegaronDatos(estado)) return armarWatchdog(estado, socket);
         console.warn(`🔌 ${etiqueta(estado)} sin tramas hace ${SIN_DATOS_RECONECTAR_MS / 1000} s: se cierra y reconecta`);
         estado.error = 'La balanza no envía datos';
         socket.destroy();
@@ -251,7 +270,7 @@ const conectar = (estado) => {
 const obtenerConfigBalanzas = async (dispositivoId = null) => {
     const localidadEnv = process.env.LOCALIDAD_ID ? parseInt(process.env.LOCALIDAD_ID, 10) : null;
     const result = await pool.query(`
-        SELECT id, ip, puerto, localidad_id, modo_conexion
+        SELECT id, ip, puerto, localidad_id, modo_conexion, formato_trama
         FROM configuracion_dispositivos
         WHERE tipo_dispositivo = 'balanza' AND activo = true
           AND ($1::int IS NULL OR localidad_id = $1)
@@ -270,6 +289,9 @@ const registrar = (row, agentWsPrevio = null) => {
         modo: row.modo_conexion === 'agente' ? 'agente' : 'directo',
         socket: null,
         buffer: Buffer.alloc(0),
+        lector: crearLector(row.formato_trama),   // formato inválido → auto
+        muestra: crearMuestra(),
+        ultimoDatoTs: null,
         agentWs: null,
         lastWeight: null,
         lastWeightTs: null,
@@ -293,7 +315,7 @@ const registrar = (row, agentWsPrevio = null) => {
     // Modo agente: no se abre TCP; se espera (o se conserva) la conexión del agente
     if (agentWsPrevio) {
         estado.agentWs = agentWsPrevio;
-        enviarAlAgente(estado, { type: 'CONFIG', config: { ip: estado.ip, puerto: estado.puerto } });
+        enviarAlAgente(estado, { type: 'CONFIG', config: configParaAgente(estado) });
         setStatus(estado.id, false, 'Reconfigurando balanza');
     } else {
         console.log(`🛰️  ${etiqueta(estado)} en modo agente; esperando conexión del agente`);
@@ -343,6 +365,7 @@ const resumen = (estado) => ({
     lastWeightTs: estado.lastWeightTs,
     stable: estado.stable,
     config: { ip: estado.ip, port: estado.puerto },
+    formato: estado.lector.formato,
 });
 
 export const getEstadoBalanza = (dispositivoId) => {

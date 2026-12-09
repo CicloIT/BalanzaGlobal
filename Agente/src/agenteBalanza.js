@@ -1,6 +1,6 @@
 import net from 'net';
 import WebSocket from 'ws';
-import { parseFrame, cleanFrame, splitFrames, createStabilityTracker } from './balanzaProtocol.js';
+import { crearLector, crearMuestra, createStabilityTracker } from './balanzaProtocol.js';
 import { snapshots } from './nvr.js';
 
 const RECONNECT_BALANZA_MS = 5000;
@@ -38,6 +38,9 @@ export class AgenteBalanza {
         this.sinDatos = true;
         this.errorBalanza = null;
         this.stability = createStabilityTracker();
+        this.lector = crearLector(null);   // formato de trama: lo manda el central (null = automático)
+        this.muestra = crearMuestra();     // últimos bytes crudos, el central los pide para configurar el formato
+        this.ultimoDatoTs = 0;
         this.reconnectBalanzaTimer = null;
         this.watchdogTimer = null;
         this.reconectarTimer = null;
@@ -116,10 +119,12 @@ export class AgenteBalanza {
         });
         socket.on('data', (data) => {
             if (!vigente()) return;
-            const { frames, rest } = splitFrames(Buffer.concat([this.buffer, data]));
+            this.muestra.agregar(data);
+            this.ultimoDatoTs = Date.now();
+            const { frames, rest } = this.lector.separar(Buffer.concat([this.buffer, data]));
             this.buffer = rest;
             for (const frame of frames) {
-                const weight = parseFrame(cleanFrame(frame));
+                const weight = this.lector.leer(frame);
                 if (weight === null) continue;
                 this.armarWatchdog();
                 if (this.sinDatos) this.actualizarBalanza({ sinDatos: false });
@@ -149,16 +154,25 @@ export class AgenteBalanza {
     // SIN_DATOS_RECONECTAR_MS se da la conexión por muerta y se reconecta. Sin esto, si el
     // conversor se reinicia o se corta la red sin cerrar el TCP, el socket queda abierto
     // para siempre sin recibir nada y había que reiniciar el agente a mano.
+    // Si llegan bytes pero ninguno da un peso, el problema es el formato de trama: no se reconecta.
+    get llegaronDatos() { return Date.now() - this.ultimoDatoTs < SIN_DATOS_MS; }
+
     armarWatchdog() {
         clearTimeout(this.watchdogTimer);
         clearTimeout(this.reconectarTimer);
         const socket = this.socket;
         this.watchdogTimer = setTimeout(() => {
+            if (this.llegaronDatos) {
+                this.log('⚠️  llegan datos de la balanza pero ninguna trama da un peso (¿formato de trama?)');
+                this.actualizarBalanza({ sinDatos: true, error: 'Llegan datos pero no se entiende el peso: revisar el formato de trama' });
+                return;
+            }
             this.log(`⚠️  sin tramas de la balanza hace ${SIN_DATOS_MS / 1000} s`);
             this.actualizarBalanza({ sinDatos: true, error: 'La balanza no envía datos' });
         }, SIN_DATOS_MS);
         this.reconectarTimer = setTimeout(() => {
             if (this.socket !== socket || this.detenido) return;
+            if (this.llegaronDatos) return this.armarWatchdog();
             this.log(`🔌 sin tramas hace ${SIN_DATOS_RECONECTAR_MS / 1000} s: se cierra la conexión y se reconecta`);
             socket.destroy();   // 'close' programa la reconexión
         }, SIN_DATOS_RECONECTAR_MS);
@@ -241,6 +255,7 @@ export class AgenteBalanza {
             if (msg.type === 'WELCOME') this.alRecibirBienvenida(msg);
             else if (msg.type === 'CONFIG') this.alRecibirConfig(msg.config);
             else if (msg.type === 'NVR_SNAPSHOTS') this.alPedirSnapshots(msg);
+            else if (msg.type === 'PEDIR_MUESTRA') this.alPedirMuestra(msg);
         });
         ws.on('unexpected-response', (req, res) => {
             this.log(`❌ el central respondió HTTP ${res.statusCode} al abrir el WebSocket (¿URL o headers del proxy?)`);
@@ -290,7 +305,20 @@ export class AgenteBalanza {
         this.enviar({ type: 'NVR_RESULT', req_id, resultados });
     }
 
+    // Bytes crudos de la balanza para ver desde la app qué manda el cabezal
+    alPedirMuestra({ req_id }) {
+        const { datos, ts } = this.muestra.obtener();
+        this.enviar({ type: 'MUESTRA', req_id, datos: datos.toString('base64'), ts });
+    }
+
     alRecibirConfig(config) {
+        // El formato cambia sin reconectar: se descarta lo acumulado a medio leer
+        const lector = crearLector(config?.formato ?? null);
+        if (JSON.stringify(lector.formato) !== JSON.stringify(this.lector.formato)) {
+            this.lector = lector;
+            this.buffer = Buffer.alloc(0);
+            this.log(`⚙️  formato de trama: ${JSON.stringify(this.lector.formato)}`);
+        }
         const nuevo = { ip: config?.ip, puerto: config?.puerto ? Number(config.puerto) : null };
         if (this.socket && this.destino?.ip === nuevo.ip && this.destino?.puerto === nuevo.puerto) return;
         this.log(`⚙️  config de balanza del central: ${nuevo.ip}:${nuevo.puerto}`);
