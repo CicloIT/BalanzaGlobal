@@ -50,3 +50,8 @@ caso('validación', () => {
     assert.deepEqual(crearLector({ tipo: 'regex', regex: '(' }).formato, { fin: 'auto', tipo: 'auto' });
 });
 console.log(`\n${ok} casos OK`);
+assert.equal(normalizarFormato({ factor: '0,1' }).factor, 0.1);
+assert.equal(normalizarFormato({ factor: ' 1000 ' }).factor, 1000);
+assert.equal(normalizarFormato({ factor: '1,0' }).factor, undefined);
+assert.throws(() => normalizarFormato({ factor: 'abc' }), FormatoInvalidoError);
+console.log('factor con coma OK');

@@ -23,7 +23,7 @@ const EJEMPLOS = [
 const canonico = (f) => {
     const x = { ...FORMATO_AUTO, ...(f || {}) };
     if (!x.invertir) delete x.invertir;
-    if (x.factor === undefined || x.factor === "" || Number(x.factor) === 1) delete x.factor;
+    if (x.factor === undefined || x.factor === "" || Number(String(x.factor).replace(",", ".")) === 1) delete x.factor;
     return JSON.stringify(Object.keys(x).sort().map(k => [k, String(x[k])]));
 };
 

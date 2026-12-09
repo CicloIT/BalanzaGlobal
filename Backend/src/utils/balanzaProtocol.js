@@ -83,8 +83,9 @@ export const normalizarFormato = (formato) => {
         f.regex = re;
     }
     if (formato.invertir) f.invertir = true;
-    if (formato.factor !== undefined && formato.factor !== null && formato.factor !== '' && Number(formato.factor) !== 1) {
-        const factor = Number(formato.factor);
+    // Acepta coma decimal ("0,1"), que es como se escribe acá
+    const factor = Number(String(formato.factor ?? '').trim().replace(',', '.'));
+    if (formato.factor !== undefined && formato.factor !== null && formato.factor !== '' && factor !== 1) {
         if (!Number.isFinite(factor) || factor <= 0 || factor > 1e6) throw new FormatoInvalidoError('Factor: número mayor que 0');
         f.factor = factor;
     }
