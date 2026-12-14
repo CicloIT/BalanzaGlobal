@@ -134,7 +134,8 @@ function AccionesCatalogo({ item, resourcePrefix, onToggleEstado, onEditar, onEl
   const activo = estaActivo(item);
   return (
     <>
-      <Guard permissions={`${resourcePrefix}:update`}>
+      {/* Desactivar equivale a una baja: no alcanza con poder editar */}
+      <Guard permissions={`${resourcePrefix}:delete`}>
         <Button
           size={conTexto ? 'sm' : 'icon-sm'}
           variant="ghost"

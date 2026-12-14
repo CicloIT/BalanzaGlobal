@@ -1,3 +1,6 @@
+// Para armar HTML de impresión con datos cargados por usuarios
+export const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
 // Fecha corta es-AR: dd/mm/aaaa hh:mm
 export function formatFecha(value) {
   if (!value) return '-';

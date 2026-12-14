@@ -4,6 +4,7 @@ import Modal from './ui/Modal';
 import Button from './ui/Button';
 import Badge from './ui/Badge';
 import { cx } from '../lib/cx';
+import { escapeHtml } from '../lib/format';
 
 // Impresión de pesadas seleccionadas SIN guardar reporte (logística).
 // No llama a la API: arma la hoja con lo que ya está cargado en el historial.
@@ -14,7 +15,6 @@ const formatF = (v) => v
     : '—';
 const esSalida = (p) => p.sentido === 'SALIDA';
 const textoSentido = (p) => esSalida(p) ? 'Salida' : 'Ingreso';
-const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const COLUMNAS = [
     { label: 'Patente', valor: p => p.vehiculo_patente || '—', mono: true },

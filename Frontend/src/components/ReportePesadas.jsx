@@ -5,6 +5,34 @@ import Button from './ui/Button';
 import Badge from './ui/Badge';
 import Spinner from './ui/Spinner';
 import { API_BASE_URL, getAuthHeaders } from '../lib/api';
+import { escapeHtml } from '../lib/format';
+
+// Segunda línea de cada operación del ticket. Salen de la copia guardada en el reporte:
+// los reportes anteriores a estos datos no traen los campos (undefined) y muestran '—'.
+const detalleOperacion = (p) => {
+    const chofer = [
+        p.chofer,
+        p.chofer_cuit && `CUIT ${p.chofer_cuit}`,
+        p.chofer_nro_documento && `${p.chofer_tipo_documento || 'Doc.'} ${p.chofer_nro_documento}`,
+    ].filter(Boolean).join(' · ');
+    return [
+        ['Acoplado', p.acoplado_patente === undefined ? '—' : p.acoplado_patente || 'Sin acoplado'],
+        ['Chofer', chofer || '—'],
+        ['Tipo de transporte', p.tipo_vehiculo ? p.tipo_vehiculo.replace(/_/g, ' ') : '—'],
+        ...(p.balancero_inicio === undefined
+            ? [['Balancero', p.balancero || '—']]
+            : [
+                ['Inició', p.balancero_inicio || '—'],
+                ['Finalizó', p.abierta ? 'Pendiente' : p.balancero_fin || '—'],
+            ]),
+    ];
+};
+
+// Establecimiento emisor: solo si todas las operaciones son del mismo
+const membreteDe = (pesadas) => {
+    const membretes = new Set(pesadas.map(p => p.membrete || ''));
+    return membretes.size === 1 ? [...membretes][0] : '';
+};
 
 export default function ReportePesadas({ pesadas, onClose }) {
     const [guardando, setGuardando] = useState(true);
@@ -79,6 +107,8 @@ export function ReportePreview({ pesadas, numeroReporte, fechaEmision, guardando
     const totalTara = pesadas.reduce((acc, p) => acc + (Number(p.tara) || 0), 0);
     const totalNeto = pesadas.reduce((acc, p) => acc + (Number(p.neto) || 0), 0);
 
+    const membrete = membreteDe(pesadas);
+
     const handlePrint = (esCamionero) => {
         const nroLabel = numeroReporte
             ? `N° ${String(numeroReporte).padStart(6, '0')}`
@@ -88,18 +118,22 @@ export function ReportePreview({ pesadas, numeroReporte, fechaEmision, guardando
         const contenedores = pesadas.filter(p => p.es_contenedor);
 
         const filasNormales = normales.map((p, i) => `
-      <tr style="background:${i % 2 === 0 ? '#fff' : '#f8fafc'}">
+      <tr class="op" style="background:${i % 2 === 0 ? '#fff' : '#f8fafc'}">
         <td style="text-align:center;color:#94a3b8">${i + 1}</td>
         <td><span style="padding:1px 5px;border-radius:4px;font-size:8px;font-weight:700;background:${p.sentido === 'SALIDA' ? '#fed7aa' : '#dbeafe'};color:${p.sentido === 'SALIDA' ? '#9a3412' : '#1e40af'}">${p.sentido === 'SALIDA' ? '↑ SALIDA' : '↓ INGRESO'}</span></td>
         <td style="font-family:monospace;font-weight:700">${p.vehiculo_patente || '—'}</td>
         <td>${formatF(p.fecha_entrada)}</td>
         <td>${formatF(p.fecha_salida)}</td>
-        <td>${p.productor || '—'}</td>
-        <td>${p.producto || '—'}</td>
-        <td>${p.nro_remito || '—'}</td>
+        <td class="txt">${p.productor || '—'}</td>
+        <td class="txt">${p.producto || '—'}</td>
+        <td class="txt">${p.nro_remito || '—'}</td>
         <td style="font-weight:700;color:#15803d">${formatP(p.bruto)}</td>
         <td style="color:#475569">${formatP(p.tara)}</td>
         <td style="font-weight:800;font-size:12px;color:#0e7490">${formatP(p.neto)}</td>
+      </tr>
+      <tr class="det" style="background:${i % 2 === 0 ? '#fff' : '#f8fafc'}">
+        <td></td>
+        <td colspan="10">${detalleOperacion(p).map(([k, v]) => `<span class="dato"><span class="k">${k}:</span> <b>${escapeHtml(v)}</b></span>`).join(' ')}</td>
       </tr>`).join('');
 
         const renderContenedorCard = (p, idx) => `
@@ -116,7 +150,7 @@ export function ReportePreview({ pesadas, numeroReporte, fechaEmision, guardando
           <div class="ctn-row"><div class="ctn-lbl">Productor</div><div class="ctn-val">${p.productor || '—'}</div></div>
           <div class="ctn-row"><div class="ctn-lbl">Producto</div><div class="ctn-val">${p.producto || '—'}</div></div>
           <div class="ctn-row"><div class="ctn-lbl">Nro Remito</div><div class="ctn-val">${p.nro_remito || '—'}</div></div>
-          <div class="ctn-row"><div class="ctn-lbl">Balancero</div><div class="ctn-val">${p.balancero || '—'}</div></div>
+          ${detalleOperacion(p).map(([k, v]) => `<div class="ctn-row"><div class="ctn-lbl">${k}</div><div class="ctn-val">${escapeHtml(v)}</div></div>`).join('')}
           <div class="ctn-row ctn-bruto"><div class="ctn-lbl">Peso Bruto</div><div class="ctn-val">${formatP(p.bruto)}</div></div>
           <div class="ctn-row ctn-tara"><div class="ctn-lbl">Peso Tara</div><div class="ctn-val">${formatP(p.tara)}</div></div>
           <div class="ctn-row ctn-neto"><div class="ctn-lbl">Peso Neto</div><div class="ctn-val">${formatP(p.neto)}</div></div>
@@ -136,6 +170,7 @@ export function ReportePreview({ pesadas, numeroReporte, fechaEmision, guardando
         const renderReporte = () => `
       <div class="header">
         <div>
+          ${membrete ? `<div class="membrete">${escapeHtml(membrete)}</div>` : ''}
           <h1>Reporte de Pesadas</h1>
           <div style="font-size:9px;color:#64748b;margin-top:4px">Emisión: ${fechaEmision}</div>
         </div>
@@ -149,7 +184,7 @@ export function ReportePreview({ pesadas, numeroReporte, fechaEmision, guardando
       <table>
         <thead>
           <tr>
-            <th>#</th><th>Sentido</th><th>Dominio</th><th>Entrada Planta</th>
+            <th>#</th><th>Sentido</th><th>Dominio chasis</th><th>Entrada Planta</th>
             <th>Salida Planta</th><th>Productor</th><th>Producto</th><th>Remito</th>
             <th>Bruto</th><th>Tara</th><th>Neto</th>
           </tr>
@@ -239,6 +274,15 @@ export function ReportePreview({ pesadas, numeroReporte, fechaEmision, guardando
             text-align:left;
           }
 
+          .membrete { font-size:13px; font-weight:700; margin-bottom:3px; }
+          tr.op td { border-bottom:none; padding-bottom:1px; white-space:nowrap; }
+          tr.op td.txt { white-space:normal; }
+          tfoot td { white-space:nowrap; }
+          tr.op { page-break-after:avoid; }
+          tr.det td { padding-top:1px; }
+          .dato { display:inline-block; margin-right:12px; }
+          .dato .k { color:#64748b; }
+
           tfoot {
             background:#f1f5f9;
             font-weight:bold;
@@ -306,10 +350,13 @@ export function ReportePreview({ pesadas, numeroReporte, fechaEmision, guardando
             font-size:10px;
             font-weight:700;
           }
+          /* Dos columnas: la tarjeta tiene que entrar en media hoja A4 */
           .ctn-body {
-            padding:0;
+            display:grid;
+            grid-template-columns:1fr 1fr;
           }
           .ctn-section {
+            grid-column:1 / -1;
             background:#ecfeff;
             padding:4px 12px;
             font-size:9px;
@@ -328,7 +375,7 @@ export function ReportePreview({ pesadas, numeroReporte, fechaEmision, guardando
             font-size:11px;
           }
           .ctn-lbl {
-            width:170px;
+            width:105px;
             flex-shrink:0;
             color:#0e7490;
             opacity:0.75;
@@ -442,20 +489,23 @@ export function ReportePreview({ pesadas, numeroReporte, fechaEmision, guardando
                 )}
             </div>
 
+            {membrete && <p className="mb-3 text-sm font-semibold text-fg">{membrete}</p>}
+
             {/* Tabla pesadas normales */}
             {normalesVista.length > 0 && (
                 <div className="relative overflow-x-auto rounded-lg border border-line">
                     <table className="w-full text-xs">
                         <thead className="bg-surface-2">
                             <tr className="border-b border-line">
-                                {['#', 'Sentido', 'Dominio', 'Entrada', 'Salida', 'Productor', 'Transporte', 'Producto', 'Remito', 'Bruto', 'Tara', 'Neto', 'Balancero'].map(h => (
+                                {['#', 'Sentido', 'Dominio chasis', 'Entrada', 'Salida', 'Productor', 'Transporte', 'Producto', 'Remito', 'Bruto', 'Tara', 'Neto'].map(h => (
                                     <th key={h} scope="col" className={`px-3 py-2.5 font-semibold uppercase tracking-wide text-[11px] text-fg-subtle whitespace-nowrap ${['Bruto', 'Tara', 'Neto'].includes(h) ? 'text-right' : 'text-left'}`}>{h}</th>
                                 ))}
                             </tr>
                         </thead>
                         <tbody>
                             {normalesVista.map((p, i) => (
-                                <tr key={i} className="border-b border-line last:border-b-0">
+                                <React.Fragment key={i}>
+                                <tr>
                                     <td className="px-3 py-2 text-fg-subtle tabular">{i + 1}</td>
                                     <td className="px-3 py-2">
                                         <Badge size="sm" tone={p.sentido === 'SALIDA' ? 'salida' : 'ingreso'}>{p.sentido === 'SALIDA' ? '↑ Salida' : '↓ Ingreso'}</Badge>
@@ -470,8 +520,18 @@ export function ReportePreview({ pesadas, numeroReporte, fechaEmision, guardando
                                     <td className="px-3 py-2 text-right tabular text-fg whitespace-nowrap">{formatP(p.bruto)}</td>
                                     <td className="px-3 py-2 text-right tabular text-fg-muted whitespace-nowrap">{formatP(p.tara)}</td>
                                     <td className="px-3 py-2 text-right tabular font-semibold text-fg whitespace-nowrap">{formatP(p.neto)}</td>
-                                    <td className="px-3 py-2 text-fg-muted">{p.balancero || '—'}</td>
                                 </tr>
+                                <tr className="border-b border-line last:border-b-0">
+                                    <td />
+                                    <td colSpan={11} className="px-3 pb-2.5">
+                                        <div className="flex flex-wrap gap-x-5 gap-y-1">
+                                            {detalleOperacion(p).map(([k, v]) => (
+                                                <span key={k} className="text-fg-subtle">{k}: <span className="font-medium text-fg">{v}</span></span>
+                                            ))}
+                                        </div>
+                                    </td>
+                                </tr>
+                                </React.Fragment>
                             ))}
                         </tbody>
                         <tfoot className="bg-surface-2">
@@ -480,7 +540,6 @@ export function ReportePreview({ pesadas, numeroReporte, fechaEmision, guardando
                                 <td className="px-3 py-2.5 text-right tabular font-semibold text-fg whitespace-nowrap">{totalBruto.toLocaleString('es-AR')} kg</td>
                                 <td className="px-3 py-2.5 text-right tabular font-semibold text-fg whitespace-nowrap">{totalTara.toLocaleString('es-AR')} kg</td>
                                 <td className="px-3 py-2.5 text-right tabular text-sm font-bold text-fg whitespace-nowrap">{totalNeto.toLocaleString('es-AR')} kg</td>
-                                <td />
                             </tr>
                         </tfoot>
                     </table>
@@ -504,7 +563,7 @@ export function ReportePreview({ pesadas, numeroReporte, fechaEmision, guardando
                                 <FilaDato label="Productor">{p.productor || '—'}</FilaDato>
                                 <FilaDato label="Producto">{p.producto || '—'}</FilaDato>
                                 <FilaDato label="Nro. remito">{p.nro_remito || '—'}</FilaDato>
-                                <FilaDato label="Balancero">{p.balancero || '—'}</FilaDato>
+                                {detalleOperacion(p).map(([k, v]) => <FilaDato key={k} label={k}>{v}</FilaDato>)}
                                 <FilaDato label="Peso bruto">{formatP(p.bruto)}</FilaDato>
                                 <FilaDato label="Peso tara">{formatP(p.tara)}</FilaDato>
                                 <FilaDato label="Peso neto" destacado>{formatP(p.neto)}</FilaDato>

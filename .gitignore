@@ -4,3 +4,7 @@ tools/
 
 # Notas internas con IPs (repo publico)
 PRODUCCION.md
+
+# Material interno: no se versiona (repo publico)
+ignore/
+cambios_balanza_vehiculos_choferes_ticket.md

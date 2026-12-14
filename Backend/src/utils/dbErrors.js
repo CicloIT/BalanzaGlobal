@@ -47,6 +47,7 @@ const INEXISTENTES = {
   empresa_id: 'La empresa indicada no existe', chofer_id: 'El chofer indicado no existe',
   producto_id: 'El producto indicado no existe', productor_id: 'El productor indicado no existe',
   transporte_id: 'El transporte indicado no existe', vehiculo_patente: 'El vehículo indicado no existe',
+  acoplado_patente: 'El acoplado indicado no existe',
   dispositivo_id: 'El dispositivo indicado no existe', operacion_id: 'La operación indicada no existe',
 };
 
@@ -76,7 +77,7 @@ export const traducirErrorDb = (error) => {
       // Borrar algo referenciado: error.table es la tabla que lo usa, no la que se borra
       if (/still referenced|todav[ií]a/i.test(error.detail || '')) {
         const usadoEn = USOS[error.table];
-        return { status: 409, message: `No se puede eliminar: está en uso${usadoEn ? ` en ${usadoEn}` : ''}` };
+        return { status: 409, message: `No se puede eliminar o cambiar: está en uso${usadoEn ? ` en ${usadoEn}` : ''}` };
       }
       const col = (error.detail || '').match(/\((\w+)[^)]*\)=/)?.[1]; // primera columna (las FK pueden ser compuestas)
       return { status: 400, message: INEXISTENTES[col] || 'Uno de los datos seleccionados no existe' };

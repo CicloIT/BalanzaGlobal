@@ -66,3 +66,18 @@ Respeta el alcance del usuario.
 - **Automático**: no hay; se generan solo a mano (para no llenar el disco).
 - Se guardan en `Backend/backups/` y se descargan desde la misma vista.
 - Conviene bajar una copia fuera del servidor cada tanto.
+
+## Acoplado y datos del ticket
+
+Requiere `migration_acoplado_ticket.sql`.
+
+- **Acoplado**: en *Nueva pesada*, "¿Ingresa con acoplado?" abre el buscador de vehículos de tipo
+  `ACOPLADO` o `SEMI_REMOLQUE`. Si la patente no existe, se da de alta ahí mismo. Se guarda en la
+  operación (`operacion_pesaje.acoplado_patente`), no en el chasis; la segunda pesada lo trae cargado y
+  se puede corregir. La columna vieja `vehiculo.patente_acoplado` ya no se usa en la pantalla.
+- **Inició / Finalizó**: es el campo *Balancero* de la primera pesada y el de la que cierra, no el
+  usuario logueado. Si se deja vacío, el ticket muestra "—".
+- **Datos fijos**: al pesar se copian en la operación (`datos_ticket`) chofer, documento, CUIT, tipo de
+  vehículo, transporte, productor, producto y membrete. Editar las fichas después no cambia el ticket.
+  Un vehículo creado desde la pesada queda como `OTRO`: corregir el tipo **antes de la segunda pesada**.
+- **Membrete**: uno por localidad, se edita en *Localidades* (superadmin).

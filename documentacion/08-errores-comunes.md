@@ -98,7 +98,7 @@ Estos errores salen como texto de PostgreSQL:
 |---|---|---|
 | `llave duplicada viola restricción de unicidad «uq_<tabla>_codigo_loc»` / `«uq_<tabla>_nombre_loc»` | Ya existe ese código o nombre en la localidad. **También cuenta si el registro está desactivado** | Usar otro código/nombre, o reactivar el existente (los borrados son lógicos) |
 | `llave duplicada ... «uq_vehiculo_patente_loc»` | Patente ya cargada en la localidad | Buscarla en *Vehículos* (también entre inactivos) |
-| `la sintaxis de entrada no es válida para el enum tipo_vehiculo_enum` | Tipo de vehículo que no existe | Usar uno de la lista: CHASIS, SEMI_REMOLQUE, FURGON, CAMION_TANQUE, CHASIS_ACOPLADO, JAULA_DOBLE, BATEA, OTRO |
+| `la sintaxis de entrada no es válida para el enum tipo_vehiculo_enum` | Tipo de vehículo que no existe | Usar uno de la lista: CHASIS, SEMI_REMOLQUE, FURGON, CAMION_TANQUE, CHASIS_ACOPLADO, JAULA_DOBLE, BATEA, ACOPLADO, OTRO (si falta ACOPLADO en la base: aplicar `migration_acoplado_ticket.sql`) |
 | `viola la llave foránea «fk_operacion_vehiculo_loc»` | Se pesó una patente que no está dada de alta como vehículo en esa localidad | Crear el vehículo primero (el formulario de pesada normalmente lo hace solo) |
 | `Patente y tipo_vehiculo son requeridos` | Alta de vehículo incompleta | Completar ambos |
 | `Debe indicar localidad_id` al crear un catálogo | Los catálogos son por localidad | Elegir la localidad antes de crear |

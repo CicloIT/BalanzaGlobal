@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, memo } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, memo } from 'react';
 import {
   Scale, Camera, RefreshCw, Monitor, FileText, Lock, ArrowDown, ArrowUp, Hand,
   Truck, ClipboardList, FileUp, X, AlertTriangle, CheckCircle2, WifiOff, Clock, Package, AlertCircle,
@@ -7,6 +7,8 @@ import { usePermissions } from '../hooks/usePermissions';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/feedback';
 import SearchableSelect from './SearchableSelect';
+import ModalForm from './ModalForm';
+import { vehiculosConfig, TIPOS_ACOPLADO } from '../config/vehiculosConfig';
 import PageHeader from './ui/PageHeader';
 import { Card, CardHeader, CardBody } from './ui/Card';
 import Button from './ui/Button';
@@ -20,6 +22,9 @@ import { API_BASE_URL, getAuthHeaders } from '../lib/api';
 
 const getFriendlyError = (msg = '') => {
   const m = msg.toLowerCase();
+
+  // Los mensajes del acoplado ya vienen listos para mostrar
+  if (m.includes('acoplado')) return msg;
 
   if (m.includes('chofer_id')) {
     return 'Debe seleccionar un chofer';
@@ -195,8 +200,13 @@ const BalanzaDisplay = memo(({ weightRef, statusRef, stableRef, dispositivoId, o
   );
 });
 
+// Alta de acoplado desde la pesada: el mismo formulario de Vehículos, acotado a los tipos acoplado
+const CAMPOS_ACOPLADO = vehiculosConfig.campos.map(c => (c.name === 'tipo_vehiculo' ? { ...c, options: TIPOS_ACOPLADO } : c));
+
 const FORM_INICIAL = {
   vehiculo_patente: '',
+  con_acoplado: false,
+  acoplado_patente: '',
   chofer_id: '',
   producto_id: '',
   productor_id: '',
@@ -251,6 +261,10 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
 
   const [pesadaActiva, setPesadaActiva] = useState(null);
 
+  const acoplados = useMemo(() => vehiculos.filter(v => TIPOS_ACOPLADO.includes(v.tipo_vehiculo)), [vehiculos]);
+  // Alta de acoplado en curso: { datos, guardando, error } o null
+  const [altaAcoplado, setAltaAcoplado] = useState(null);
+
   // Auto-completar datos si hay una pesada abierta para la patente
   useEffect(() => {
     if (formData.vehiculo_patente.trim().length >= 6) {
@@ -271,6 +285,8 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
               transporte_id: data.data.transporte_nombre || data.data.transporte_id || '',
               sentido: data.data.sentido || 'INGRESO',
               es_contenedor: data.data.es_contenedor || false,
+              con_acoplado: Boolean(data.data.acoplado_patente),
+              acoplado_patente: data.data.acoplado_patente || '',
             }));
           } else {
             setPesadaActiva(null);
@@ -422,6 +438,42 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
     }
   };
 
+  // Lo creado se agrega a la lista local: si este intento falla después, el reintento
+  // lo encuentra en vez de volver a crearlo (chofer duplicado → error, producto duplicado)
+  // Si el alta falla se corta con el mensaje del backend (ej. "Ya existe un chofer...")
+  const crearEntidad = async (endpoint, payload, agregar) => {
+    const res = await fetch(`${API_BASE_URL}${endpoint}`, {
+      method: 'POST',
+      headers: getAuthHeaders('application/json'),
+      body: JSON.stringify(isGlobal ? { ...payload, localidad_id: localidadId } : payload)
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!(data.success && data.data)) {
+      const err = new Error(data.error || 'No se pudo dar de alta un dato de la pesada');
+      err.amigable = true;
+      throw err;
+    }
+    agregar?.(prev => [...prev, data.data]);
+    return data.data;
+  };
+
+  const abrirAltaAcoplado = (patente) => setAltaAcoplado({
+    datos: { patente: patente.trim().toUpperCase(), tipo_vehiculo: 'ACOPLADO' }, guardando: false, error: null,
+  });
+
+  const guardarAcoplado = async () => {
+    const datos = { ...altaAcoplado.datos, patente: (altaAcoplado.datos.patente || '').trim() };
+    setAltaAcoplado(a => ({ ...a, guardando: true, error: null }));
+    try {
+      const nuevo = await crearEntidad('/api/vehiculos', datos, setVehiculos);
+      setFormData(prev => ({ ...prev, con_acoplado: true, acoplado_patente: nuevo.patente }));
+      setAltaAcoplado(null);
+      toast.success(`Acoplado ${nuevo.patente} dado de alta`);
+    } catch (e) {
+      setAltaAcoplado(a => a && ({ ...a, guardando: false, error: e.message }));
+    }
+  };
+
   const registrarPesada = async () => {
     if (!formData.peso || parseFloat(formData.peso) <= 0) {
       setErrorModal('Por favor ingresa un peso válido');
@@ -429,6 +481,10 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
     }
     if (!formData.vehiculo_patente.trim()) {
       setErrorModal('La patente es obligatoria');
+      return;
+    }
+    if (formData.con_acoplado && !formData.acoplado_patente) {
+      setErrorModal('Seleccione el acoplado o desactive "¿Ingresa con acoplado?"');
       return;
     }
     const sentidoFinal = pesadaActiva ? pesadaActiva.sentido : formData.sentido;
@@ -466,24 +522,7 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
         return found ? found.id : null;
       };
 
-      // Lo creado se agrega a la lista local: si este intento falla después, el reintento
-      // lo encuentra en vez de volver a crearlo (chofer duplicado → error, producto duplicado)
-      // Si el alta falla se corta con el mensaje del backend (ej. "Ya existe un chofer...")
-      const createEntityIfMissing = async (endpoint, payload, agregar) => {
-        const res = await fetch(`${API_BASE_URL}${endpoint}`, {
-          method: 'POST',
-          headers: getAuthHeaders('application/json'),
-          body: JSON.stringify(isGlobal ? { ...payload, localidad_id: localidadId } : payload)
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!(data.success && data.data)) {
-          const err = new Error(data.error || 'No se pudo dar de alta un dato de la pesada');
-          err.amigable = true;
-          throw err;
-        }
-        agregar?.(prev => [...prev, data.data]);
-        return data.data.id;
-      };
+      const createEntityIfMissing = async (...args) => (await crearEntidad(...args)).id;
 
       const vehiculoExiste = vehiculos.find(v => v.patente === formData.vehiculo_patente);
       if (!vehiculoExiste && formData.vehiculo_patente) {
@@ -516,6 +555,8 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
       const d = new FormData();
       d.append('vehiculo_patente', formData.vehiculo_patente);
       d.append('sentido', sentidoFinal);
+      d.append('con_acoplado', formData.con_acoplado);
+      if (formData.con_acoplado) d.append('acoplado_patente', formData.acoplado_patente);
       d.append('peso', parseFloat(formData.peso));
       d.append('es_manual', esManual);
       if (cId) d.append('chofer_id', cId);
@@ -585,6 +626,20 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
     <>
       <ErrorModal message={errorModal} onClose={() => setErrorModal(null)} />
 
+      {altaAcoplado && (
+        <ModalForm
+          abierto
+          titulo="Nuevo acoplado"
+          formData={altaAcoplado.datos}
+          onFormChange={(campo, valor) => setAltaAcoplado(a => ({ ...a, datos: { ...a.datos, [campo]: valor } }))}
+          onGuardar={guardarAcoplado}
+          onCancelar={() => setAltaAcoplado(null)}
+          campos={CAMPOS_ACOPLADO}
+          loading={altaAcoplado.guardando}
+          error={altaAcoplado.error}
+        />
+      )}
+
       <PageHeader
         title="Nueva pesada"
         description={balanzaActual?.localidad_nombre
@@ -598,7 +653,7 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
               onChange={(e) => {
                 setDispositivoId(Number(e.target.value));
                 setPesadaActiva(null);
-                setFormData(prev => ({ ...prev, chofer_id: '', producto_id: '', productor_id: '', transporte_id: '' }));
+                setFormData(prev => ({ ...prev, chofer_id: '', producto_id: '', productor_id: '', transporte_id: '', con_acoplado: false, acoplado_patente: '' }));
               }}
               className="w-auto min-w-[200px]"
             >
@@ -671,6 +726,35 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
                 )}
               </div>
 
+              <div className="grid gap-5 md:grid-cols-2 items-start">
+                <label className="flex items-start gap-3 rounded-lg border border-line bg-surface-2 px-4 py-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    name="con_acoplado"
+                    checked={formData.con_acoplado}
+                    onChange={(e) => setFormData(prev => ({ ...prev, con_acoplado: e.target.checked, acoplado_patente: '' }))}
+                    className="mt-0.5 h-4 w-4 accent-[var(--brand-solid)]"
+                  />
+                  <span>
+                    <span className="flex items-center gap-1.5 text-sm font-medium text-fg"><Truck size={15} aria-hidden="true" /> ¿Ingresa con acoplado?</span>
+                    <span className="block text-xs text-fg-subtle mt-0.5">Se guarda solo en esta operación.</span>
+                  </span>
+                </label>
+                {formData.con_acoplado && (
+                  <SearchableSelect
+                    label="Dominio del acoplado"
+                    required
+                    name="acoplado_patente"
+                    value={formData.acoplado_patente}
+                    options={acoplados}
+                    displayKey="patente"
+                    onChange={handleInputChange}
+                    onCrearNuevo={abrirAltaAcoplado}
+                    placeholder="Buscar o dar de alta"
+                  />
+                )}
+              </div>
+
               {pesadaActiva ? (
                 <Alert tone="warning" icon={Clock} title={`Operación abierta para ${formData.vehiculo_patente}`}>
                   Ya tiene registrado el <strong>{pesadaActiva.tipo === 'BRUTO' ? 'bruto' : 'tara'}</strong>. Esta pesada completa la operación con
@@ -731,7 +815,7 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
               <Field label="Nro. de remito" optional>
                 <Input name="nro_remito" value={formData.nro_remito} onChange={handleInputChange} placeholder="0001-00000123" />
               </Field>
-              <Field label="Balancero" optional>
+              <Field label="Balancero" optional hint={pesadaActiva ? 'Sale en el ticket como quien lo finalizó.' : 'Sale en el ticket como quien lo inició.'}>
                 <Input name="balancero" value={formData.balancero} onChange={handleInputChange} placeholder="Nombre del balancero" />
               </Field>
               <label className="md:col-span-2 flex items-start gap-3 rounded-lg border border-line bg-surface-2 px-4 py-3 cursor-pointer">
@@ -920,6 +1004,11 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
                   ['Patente', formData.vehiculo_patente
                     ? <span className="font-mono font-semibold">{formData.vehiculo_patente}</span>
                     : <span className="text-danger">Falta</span>],
+                  ['Acoplado', !formData.con_acoplado
+                    ? <span className="text-fg-subtle">Sin acoplado</span>
+                    : formData.acoplado_patente
+                      ? <span className="font-mono font-semibold">{formData.acoplado_patente}</span>
+                      : <span className="text-danger">Falta</span>],
                   ['Sentido', <Badge tone={esSalida ? 'salida' : 'ingreso'} icon={esSalida ? ArrowUp : ArrowDown}>{esSalida ? 'Salida' : 'Ingreso'}</Badge>],
                   ['Se registra', <span className="font-medium">{tipoARegistrar === 'BRUTO' ? 'Bruto' : 'Tara'}{pesadaActiva ? ' (cierra la operación)' : ''}</span>],
                   ['Peso', pesoNumero > 0

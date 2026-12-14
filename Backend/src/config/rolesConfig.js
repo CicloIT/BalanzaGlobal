@@ -113,7 +113,8 @@ export const ROLE_PERMISSIONS = {
   ],
 
   // Uno por localidad: pesaje de su balanza (incluido peso manual, queda marcado como manual).
-  // Puede dar de alta catálogos desde la pesada, pero no editarlos ni borrarlos.
+  // Da de alta catálogos desde la pesada; vehículos y choferes además los edita en su pantalla.
+  // No desactiva ni borra ningún catálogo.
   [ROLES.BALANCERO]: [
     PERMISSIONS.PESAJE_VIEW,
     PERMISSIONS.PESAJE_CREATE,
@@ -122,6 +123,7 @@ export const ROLE_PERMISSIONS = {
     PERMISSIONS.PESAJE_SOLICITAR_BORRADO,
     PERMISSIONS.CHOFERES_VIEW,
     PERMISSIONS.CHOFERES_CREATE,
+    PERMISSIONS.CHOFERES_UPDATE,
     PERMISSIONS.PRODUCTORES_VIEW,
     PERMISSIONS.PRODUCTORES_CREATE,
     PERMISSIONS.PRODUCTOS_VIEW,
@@ -130,6 +132,7 @@ export const ROLE_PERMISSIONS = {
     PERMISSIONS.TRANSPORTES_CREATE,
     PERMISSIONS.VEHICULOS_VIEW,
     PERMISSIONS.VEHICULOS_CREATE,
+    PERMISSIONS.VEHICULOS_UPDATE,
     PERMISSIONS.REPORTES_VIEW,
     PERMISSIONS.REPORTES_CREATE,
     PERMISSIONS.CAMARAS_VIEW,

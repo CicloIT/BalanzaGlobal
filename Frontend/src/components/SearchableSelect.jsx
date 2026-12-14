@@ -15,6 +15,7 @@ const SearchableSelect = memo(({
   displayKey = "nombre", // La propiedad que se muestra ("nombre", "patente", etc.)
   className = "",
   required = false,
+  onCrearNuevo = null, // Si viene, un texto que no existe abre el alta en vez de usarse como valor
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -93,6 +94,12 @@ const SearchableSelect = memo(({
     cerrar(true);
   };
 
+  const elegirNuevo = () => {
+    if (!onCrearNuevo) return handleSelect(searchTerm);
+    cerrar();
+    onCrearNuevo(searchTerm);
+  };
+
   const limpiar = (e) => {
     e.stopPropagation();
     onChange({ target: { name, value: '' } });
@@ -110,7 +117,7 @@ const SearchableSelect = memo(({
     } else if (e.key === 'Enter') {
       e.preventDefault();
       if (activo < displayedOptions.length) handleSelect(displayedOptions[activo][displayKey]);
-      else if (ofrecerNuevo) handleSelect(searchTerm);
+      else if (ofrecerNuevo) elegirNuevo();
     } else if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
@@ -215,7 +222,7 @@ const SearchableSelect = memo(({
                 role="option"
                 aria-selected={false}
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => handleSelect(searchTerm)}
+                onClick={elegirNuevo}
                 onMouseEnter={() => setActivo(displayedOptions.length)}
                 className={cx(
                   'flex items-center gap-2 border-t border-line px-3 py-2 text-sm cursor-pointer text-brand',
@@ -223,7 +230,7 @@ const SearchableSelect = memo(({
                 )}
               >
                 <Plus size={14} aria-hidden="true" />
-                Usar “{searchTerm}” como nuevo
+                {onCrearNuevo ? `Dar de alta “${searchTerm}”` : `Usar “${searchTerm}” como nuevo`}
               </li>
             )}
 

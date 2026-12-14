@@ -102,7 +102,8 @@ CREATE TYPE public.tipo_vehiculo_enum AS ENUM (
     'CHASIS_ACOPLADO',
     'JAULA_DOBLE',
     'BATEA',
-    'OTRO'
+    'OTRO',
+    'ACOPLADO'
 );
 
 
@@ -323,7 +324,8 @@ CREATE TABLE public.localidad (
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
     updated_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
     empresa_id integer NOT NULL,
-    modulo_camaras boolean DEFAULT false NOT NULL
+    modulo_camaras boolean DEFAULT false NOT NULL,
+    membrete text
 );
 
 
@@ -359,6 +361,8 @@ CREATE TABLE public.operacion_pesaje (
     sentido character varying(10) DEFAULT 'INGRESO'::character varying NOT NULL,
     localidad_id integer NOT NULL,
     borrado_solicitud_id integer,
+    acoplado_patente character varying(15),
+    datos_ticket jsonb,
     CONSTRAINT chk_sentido CHECK (((sentido)::text = ANY (ARRAY[('INGRESO'::character varying)::text, ('SALIDA'::character varying)::text])))
 );
 
@@ -1654,6 +1658,21 @@ ALTER TABLE ONLY public.empresa_config
 
 ALTER TABLE ONLY public.pesada
     ADD CONSTRAINT fk_operacion FOREIGN KEY (operacion_id) REFERENCES public.operacion_pesaje(id) ON DELETE CASCADE;
+
+
+--
+-- Name: idx_operacion_acoplado; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX idx_operacion_acoplado ON public.operacion_pesaje USING btree (acoplado_patente) WHERE (acoplado_patente IS NOT NULL);
+
+
+--
+-- Name: operacion_pesaje fk_operacion_acoplado_loc; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operacion_pesaje
+    ADD CONSTRAINT fk_operacion_acoplado_loc FOREIGN KEY (acoplado_patente, localidad_id) REFERENCES public.vehiculo(patente, localidad_id);
 
 
 --

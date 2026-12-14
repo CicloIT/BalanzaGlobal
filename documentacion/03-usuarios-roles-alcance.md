@@ -26,14 +26,15 @@ Hay tres roles (desde 2026-10-29, `migration_roles_simplificados.sql`):
 |---|---|---|
 | `superadmin` | Plataforma | **Único administrador.** Todo: empresas, localidades, usuarios, catálogos, pesajes, reportes, dispositivos y tokens, módulo de cámaras, respaldos, corregir el peso de una pesada registrada, invertir operaciones con neto negativo (sentido cargado al revés) |
 | `logistica` | Empresa (global) | **Dashboard, Historial de pesadas y Reportes, solo lectura**, de todas las localidades de su empresa (total o filtrado por una localidad). En el historial ve detalles, fotos y carta de porte, incluidas las operaciones con borrado pendiente, y puede **imprimir una selección** de operaciones (patente, sentido, bruto, tara, neto, entrada, salida y localidad) sin que se guarde como reporte. En Reportes ve y reimprime los reportes ya generados; no genera ni borra reportes, no registra ni modifica pesadas, no ve catálogos ni configuración |
-| `balancero` | Una localidad | Pesar con la balanza de su localidad, **incluido peso manual** (queda marcado como manual), ver el historial, adjuntar carta de porte, datos de contenedor, generar reportes, cámaras. Puede **dar de alta** choferes, transportes, productores, productos y vehículos desde la pesada, pero no editarlos ni borrarlos |
+| `balancero` | Una localidad | Pesar con la balanza de su localidad, **incluido peso manual** (queda marcado como manual), ver el historial, adjuntar carta de porte, datos de contenedor, generar reportes, cámaras. Puede **dar de alta** choferes, transportes, productores, productos y vehículos desde la pesada, y **editar vehículos y choferes** en sus pantallas. No desactiva ni borra ningún catálogo |
 | `subalancero` | Una localidad | **Exactamente lo mismo que el balancero** (segundo usuario de la localidad, p. ej. otro turno). Necesita localidad |
 
 Notas:
 - Los valores `admin` y `gerente` siguen en el enum `rol_enum` de la base, pero en el
   código no tienen permisos y esos usuarios quedaron **desactivados** (conservan su historial).
   La API rechaza crear usuarios con esos roles.
-- Las pantallas de catálogos solo aparecen a quien puede **editarlos** (hoy, el superadmin).
+- Las pantallas de catálogos solo aparecen a quien puede **editarlos** (superadmin: todos; balancero y subalancero: Vehículos y
+  Choferes). Desactivar un registro exige el permiso de borrar, no alcanza con el de editar.
 - `pesaje:manual` (cargar el peso a mano al pesar) es distinto de `pesaje:editar_peso` (cambiar el
   peso de una pesada ya registrada, `PUT /api/pesadas/:id`): este último es solo superadmin.
 - Los permisos están en `Backend/src/config/rolesConfig.js` (la fuente de verdad) y copiados en
