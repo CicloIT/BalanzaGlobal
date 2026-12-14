@@ -1,6 +1,7 @@
 import pool from '../config/database.js';
 import { scopeSql, userForRead, resolveLocalidadForWrite, sendScopeError } from '../utils/scope.js';
 import { crearOReactivar, darDeBaja } from '../utils/catalogos.js';
+import { hasPermission, PERMISSIONS } from '../config/rolesConfig.js';
 
 export const getVehiculos = async (req, res) => {
   try {
@@ -73,6 +74,8 @@ export const updateVehiculo = async (req, res) => {
   try {
     const { id } = req.params;
     const { patente, patente_acoplado, tipo_vehiculo, observaciones, activo } = req.body;
+    // Desactivar equivale a una baja: quien solo edita no cambia `activo`
+    const activoNuevo = hasPermission(req.user.rol, PERMISSIONS.VEHICULOS_DELETE) ? activo : undefined;
     const scope = scopeSql('localidad_id', req.user, 7);
     const result = await pool.query(`
       UPDATE vehiculo
@@ -82,7 +85,7 @@ export const updateVehiculo = async (req, res) => {
       WHERE id = $6
         AND ${scope.sql}
       RETURNING *
-    `, [patente, patente_acoplado, tipo_vehiculo, observaciones, activo, id, ...scope.params]);
+    `, [patente || null, patente_acoplado, tipo_vehiculo || null, observaciones, activoNuevo, id, ...scope.params]);
     if (result.rows.length === 0) {
       return res.status(404).json({ success: false, error: 'Vehículo no encontrado' });
     }
@@ -109,7 +112,7 @@ export const getVehiculosParaSelect = async (req, res) => {
   try {
     const scope = scopeSql('localidad_id', userForRead(req), 1);
     const result = await pool.query(`
-      SELECT id, patente
+      SELECT id, patente, tipo_vehiculo
       FROM vehiculo
       WHERE activo = true
         AND ${scope.sql}

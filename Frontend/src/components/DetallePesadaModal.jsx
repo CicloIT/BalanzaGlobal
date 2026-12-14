@@ -94,12 +94,15 @@ export default function DetallePesadaModal({ abierto, item, onClose }) {
 
           <Seccion icon={FileText} titulo="Datos de la carga">
             <Datos filas={[
+              ['Acoplado', item.acoplado_patente || 'Sin acoplado'],
+              ['Tipo de transporte', item.tipo_vehiculo?.replace(/_/g, ' ')],
               ['Transporte', item.transporte],
               ['Chofer', item.chofer],
               ['Producto', item.producto],
               ['Productor', item.productor],
               ['Nro. de remito', item.nro_remito],
-              ['Balancero', item.balancero],
+              ['Balancero inicio', item.balancero_inicio],
+              ['Balancero fin', item.abierta ? 'Pendiente' : item.balancero_fin],
             ]} />
           </Seccion>
 

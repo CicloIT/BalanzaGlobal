@@ -20,6 +20,37 @@ const filtroOcultas = (user) =>
 // (INGRESO → 1ª pesada BRUTO; SALIDA → 1ª pesada TARA), así que el camión vacío quedó como bruto.
 const OP_NETO_NEGATIVO = 'op.abierta = false AND op.id IN (SELECT operacion_id FROM pesada WHERE neto < 0)';
 
+// Tipos de vehículo que se pueden elegir como acoplado de una operación
+const TIPOS_ACOPLADO = ['ACOPLADO', 'SEMI_REMOLQUE'];
+
+/**
+ * Copia en la operación los datos de las fichas que van en el ticket, así una edición posterior
+ * no cambia lo impreso. Se toma de la última pesada (la que abre y, después, la que cierra).
+ */
+const guardarDatosTicket = (client, operacionId, pesadaId) => client.query(
+  `UPDATE operacion_pesaje op SET datos_ticket = jsonb_build_object(
+     'chofer',                c.apellido_nombre,
+     'chofer_tipo_documento', c.tipo_documento,
+     'chofer_nro_documento',  c.nro_documento,
+     'chofer_cuit',           c.cuit,
+     'tipo_vehiculo',         v.tipo_vehiculo,
+     'transporte',            tr.nombre,
+     'productor',             ptr.nombre,
+     'producto',              prod.nombre,
+     'membrete',              loc.membrete
+   )
+   FROM pesada p
+   JOIN operacion_pesaje o ON o.id = p.operacion_id
+   JOIN localidad loc      ON loc.id = o.localidad_id
+   JOIN vehiculo v         ON v.patente = o.vehiculo_patente AND v.localidad_id = o.localidad_id
+   LEFT JOIN chofer c      ON c.id = p.chofer_id
+   LEFT JOIN transporte tr ON tr.id = p.transporte_id
+   LEFT JOIN productor ptr ON ptr.id = p.productor_id
+   LEFT JOIN producto prod ON prod.id = p.producto_id
+   WHERE op.id = $1 AND p.id = $2 AND p.operacion_id = op.id`,
+  [operacionId, pesadaId]
+);
+
 // Subconsulta: operaciones dentro del alcance del usuario → `columna ${sql}`
 const operacionesEnScope = (user, startIdx) => {
   const scope = scopeSql('op.localidad_id', user, startIdx);
@@ -65,7 +96,8 @@ export const createPesada = async (req, res) => {
       vehiculo_patente, sentido, peso, chofer_id, productor_id,
       transporte_id, producto_id, balancero, nro_remito, es_manual, fotos,
       es_contenedor, nro_contenedor, peso_vgm, tara_contenedor,
-      cantidad_bultos, nro_proforma, nro_permiso_embarque, dispositivo_id
+      cantidad_bultos, nro_proforma, nro_permiso_embarque, dispositivo_id,
+      con_acoplado, acoplado_patente
     } = req.body;
 
     // Validaciones
@@ -124,6 +156,22 @@ export const createPesada = async (req, res) => {
       if (!refId) continue;
       const ref = await client.query(`SELECT 1 FROM ${tabla} WHERE id = $1 AND localidad_id = $2`, [refId, localidadId]);
       if (ref.rows.length === 0) throw new ScopeError(`El ${tabla} no pertenece a la localidad de la balanza`, 400);
+    }
+
+    // Acoplado de esta operación (opcional). Sin con_acoplado en el pedido no se toca el que tenga.
+    const informaAcoplado = con_acoplado !== undefined;
+    const acoplado = con_acoplado === 'true' || con_acoplado === true ? (acoplado_patente || '').trim() : null;
+    if (acoplado !== null) {
+      if (!acoplado) throw new ScopeError('Debe seleccionar el acoplado', 400);
+      if (acoplado === vehiculo_patente) throw new ScopeError('El acoplado no puede ser el mismo vehículo', 400);
+      const ref = await client.query(
+        `SELECT 1 FROM vehiculo
+         WHERE patente = $1 AND localidad_id = $2 AND activo = true AND tipo_vehiculo::text = ANY($3)`,
+        [acoplado, localidadId, TIPOS_ACOPLADO]
+      );
+      if (ref.rows.length === 0) {
+        throw new ScopeError(`"${acoplado}" no está cargado como acoplado en esta localidad`, 400);
+      }
     }
 
     if (!esManual && VALIDAR_PESO_BALANZA &&
@@ -196,6 +244,11 @@ export const createPesada = async (req, res) => {
         dispositivo_id
       ]
     );
+
+    if (informaAcoplado) {
+      await client.query('UPDATE operacion_pesaje SET acoplado_patente = $1 WHERE id = $2', [acoplado, operacion_id]);
+    }
+    await guardarDatosTicket(client, operacion_id, result.rows[0].id);
 
     await client.query('COMMIT');
 
@@ -413,6 +466,7 @@ export const solicitarBorrado = async (req, res) => {
         `INSERT INTO solicitud_borrado_operacion (solicitud_id, operacion_id, datos)
          SELECT $1, op.id, jsonb_build_object(
            'vehiculo_patente', op.vehiculo_patente,
+           'acoplado_patente', op.acoplado_patente,
            'sentido',          op.sentido,
            'created_at',       op.created_at,
            'bruto',            MAX(CASE WHEN p.tipo::text = 'BRUTO' THEN p.peso END),
@@ -548,11 +602,21 @@ export const getPesadasAgrupadas = async (req, res) => {
              MAX(p.fecha_hora) as fecha_salida,
              op.abierta,
              op.borrado_solicitud_id IS NOT NULL as borrado_pendiente,
-             MAX(c.apellido_nombre) as chofer,
-             MAX(prod.nombre)       as producto,
-             MAX(ptr.nombre)        as productor,
-             MAX(tr.nombre)         as transporte,
+             op.acoplado_patente,
+             -- Datos copiados al pesar; en operaciones sin copia (anteriores), los de las fichas
+             COALESCE(op.datos_ticket->>'chofer',     MAX(c.apellido_nombre)) as chofer,
+             COALESCE(op.datos_ticket->>'producto',   MAX(prod.nombre))       as producto,
+             COALESCE(op.datos_ticket->>'productor',  MAX(ptr.nombre))        as productor,
+             COALESCE(op.datos_ticket->>'transporte', MAX(tr.nombre))         as transporte,
+             CASE WHEN op.datos_ticket IS NULL THEN MAX(c.tipo_documento::text) ELSE op.datos_ticket->>'chofer_tipo_documento' END as chofer_tipo_documento,
+             CASE WHEN op.datos_ticket IS NULL THEN MAX(c.nro_documento)        ELSE op.datos_ticket->>'chofer_nro_documento'  END as chofer_nro_documento,
+             CASE WHEN op.datos_ticket IS NULL THEN MAX(c.cuit)                 ELSE op.datos_ticket->>'chofer_cuit'           END as chofer_cuit,
+             CASE WHEN op.datos_ticket IS NULL THEN MAX(v.tipo_vehiculo::text)  ELSE op.datos_ticket->>'tipo_vehiculo'         END as tipo_vehiculo,
+             CASE WHEN op.datos_ticket IS NULL THEN MAX(loc.membrete)           ELSE op.datos_ticket->>'membrete'              END as membrete,
              MAX(p.balancero)       as balancero,
+             -- Balancero de la primera pesada y de la que cerró la operación
+             (ARRAY_AGG(p.balancero ORDER BY p.fecha_hora, p.id))[1] as balancero_inicio,
+             CASE WHEN NOT op.abierta THEN (ARRAY_AGG(p.balancero ORDER BY p.fecha_hora DESC, p.id DESC))[1] END as balancero_fin,
              MAX(p.nro_remito)      as nro_remito,
              MAX(p.ruta)            as ruta,
              jsonb_agg(p.fotos) filter (where p.fotos is not null) as todas_fotos,
@@ -570,6 +634,7 @@ export const getPesadasAgrupadas = async (req, res) => {
       LEFT JOIN producto  prod ON p.producto_id  = prod.id
       LEFT JOIN productor ptr  ON p.productor_id = ptr.id
       LEFT JOIN transporte tr  ON p.transporte_id = tr.id
+      LEFT JOIN vehiculo  v    ON v.patente = op.vehiculo_patente AND v.localidad_id = op.localidad_id
       ${whereClause}
       GROUP BY op.id, op.vehiculo_patente, op.abierta, op.sentido, op.localidad_id, op.borrado_solicitud_id
       ORDER BY op.id DESC
@@ -679,6 +744,7 @@ export const getPesadaActivaByPatente = async (req, res) => {
       SELECT
         p.*,
         op.sentido,
+        op.acoplado_patente,
         c.apellido_nombre  AS chofer_nombre,
         prod.nombre        AS producto_nombre,
         ptr.nombre         AS productor_nombre,

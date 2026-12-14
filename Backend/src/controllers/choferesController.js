@@ -1,6 +1,7 @@
 import pool from '../config/database.js';
 import { scopeSql, userForRead, resolveLocalidadForWrite, sendScopeError } from '../utils/scope.js';
 import { crearOReactivar, darDeBaja } from '../utils/catalogos.js';
+import { hasPermission, PERMISSIONS } from '../config/rolesConfig.js';
 
 export const getChoferes = async (req, res) => {
   try {
@@ -56,6 +57,8 @@ export const updateChofer = async (req, res) => {
   try {
     const { id } = req.params;
     const { codigo, apellido_nombre, tipo_documento, nro_documento, cuit, nacionalidad, activo } = req.body;
+    // Desactivar equivale a una baja: quien solo edita no cambia `activo`
+    const activoNuevo = hasPermission(req.user.rol, PERMISSIONS.CHOFERES_DELETE) ? activo : undefined;
     const scope = scopeSql('localidad_id', req.user, 9);
     const result = await pool.query(`
       UPDATE chofer
@@ -70,7 +73,7 @@ export const updateChofer = async (req, res) => {
       WHERE id = $8
         AND ${scope.sql}
       RETURNING *
-    `, [codigo, apellido_nombre, tipo_documento, nro_documento, cuit, nacionalidad, activo, id, ...scope.params]);
+    `, [codigo || null, apellido_nombre || null, tipo_documento || null, nro_documento || null, cuit || null, nacionalidad, activoNuevo, id, ...scope.params]);
     if (result.rows.length === 0) {
       return res.status(404).json({ success: false, error: 'Chofer no encontrado' });
     }

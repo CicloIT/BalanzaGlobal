@@ -59,7 +59,7 @@ const main = async () => {
     check(!(await login(u)), `${u} (rol eliminado) no puede iniciar sesión`);
   }
 
-  // ── Catálogos por localidad (el balancero crea, no edita ni borra) ──
+  // ── Catálogos por localidad (el balancero crea; edita solo vehículos y choferes; no desactiva ni borra) ──
   const patente = `TST${Date.now() % 100000}`;
   const v1 = await api(bal1, 'POST', '/api/vehiculos', { patente, tipo_vehiculo: 'CHASIS' });
   const v2 = await api(bal2, 'POST', '/api/vehiculos', { patente, tipo_vehiculo: 'CHASIS' });
@@ -68,7 +68,12 @@ const main = async () => {
 
   const lista1 = await api(bal1, 'GET', `/api/vehiculos?search=${patente}`);
   check(lista1.data.data?.length === 1 && lista1.data.data[0].id === v1.data.data.id, 'balancero L1 solo ve su vehículo');
-  check((await api(bal1, 'PUT', `/api/vehiculos/${v1.data.data.id}`, { observaciones: 'x' })).status === 403, 'balancero no edita catálogos');
+  const editado = await api(bal1, 'PUT', `/api/vehiculos/${v1.data.data.id}`, { tipo_vehiculo: 'BATEA', activo: false });
+  check(editado.status === 200 && editado.data.data.tipo_vehiculo === 'BATEA', 'balancero completa los datos de un vehículo');
+  check(editado.data.data?.activo === true, 'balancero no desactiva un vehículo');
+  check((await api(bal1, 'PUT', `/api/vehiculos/${v2.data.data.id}`, { observaciones: 'x' })).status === 404, 'balancero no edita vehículos de otra localidad');
+  check((await api(bal1, 'PUT', '/api/productos/1', { nombre: 'x' })).status === 403, 'balancero no edita productos');
+  check((await api(bal1, 'PUT', '/api/localidades/1', { membrete: 'x' })).status === 403, 'balancero no edita localidades');
   check((await api(bal1, 'DELETE', `/api/vehiculos/${v1.data.data.id}`)).status === 403, 'balancero no borra catálogos');
 
   const globalSinLoc = await api(superadmin, 'POST', '/api/choferes', { apellido_nombre: `Chofer ${patente}` });
