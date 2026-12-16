@@ -1,6 +1,7 @@
 import pool from '../config/database.js';
 import { scopeSql, userForRead, resolveLocalidadForWrite, sendScopeError } from '../utils/scope.js';
 import { crearOReactivar, darDeBaja } from '../utils/catalogos.js';
+import { normalizarNombre } from '../utils/normalizar.js';
 import { hasPermission, PERMISSIONS } from '../config/rolesConfig.js';
 
 export const getChoferes = async (req, res) => {
@@ -38,7 +39,8 @@ export const getChoferById = async (req, res) => {
 
 export const createChofer = async (req, res) => {
   try {
-    const { codigo, apellido_nombre, tipo_documento, nro_documento, cuit, nacionalidad } = req.body;
+    const { codigo, tipo_documento, nro_documento, cuit, nacionalidad } = req.body;
+    const apellido_nombre = normalizarNombre(req.body.apellido_nombre);
     if (!apellido_nombre) {
       return res.status(400).json({ success: false, error: 'El nombre del chofer es requerido' });
     }
@@ -56,7 +58,8 @@ export const createChofer = async (req, res) => {
 export const updateChofer = async (req, res) => {
   try {
     const { id } = req.params;
-    const { codigo, apellido_nombre, tipo_documento, nro_documento, cuit, nacionalidad, activo } = req.body;
+    const { codigo, tipo_documento, nro_documento, cuit, nacionalidad, activo } = req.body;
+    const apellido_nombre = normalizarNombre(req.body.apellido_nombre);
     // Desactivar equivale a una baja: quien solo edita no cambia `activo`
     const activoNuevo = hasPermission(req.user.rol, PERMISSIONS.CHOFERES_DELETE) ? activo : undefined;
     const scope = scopeSql('localidad_id', req.user, 9);

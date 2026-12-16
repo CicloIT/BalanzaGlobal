@@ -9,10 +9,11 @@ const InputField = React.memo(({
   placeholder = '',
   disabled = false,
   fieldName = null,
-  options = []
+  options = [],
+  mayusculas = false
 }) => {
   const handleChange = (e) => {
-    const val = e.target.value;
+    const val = mayusculas ? e.target.value.toUpperCase() : e.target.value;
     if (fieldName) {
       onChange(fieldName, val);
     } else {

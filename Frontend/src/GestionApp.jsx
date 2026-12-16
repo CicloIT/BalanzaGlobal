@@ -326,7 +326,8 @@ export default function GestionApp() {
   })();
 
   const SEARCHABLE_TABS = [MODULES.CHOFERES, MODULES.PRODUCTORES, MODULES.PRODUCTOS, MODULES.TRANSPORTES, MODULES.VEHICULOS];
-  const CLIENT_FILTER_TABS = SEARCHABLE_TABS;
+  // Vehículos se busca en el backend (que ignora espacios y guiones): no se vuelve a filtrar acá
+  const CLIENT_FILTER_TABS = SEARCHABLE_TABS.filter(t => t !== MODULES.VEHICULOS);
 
   const filteredItems = useMemo(() => {
     const items = currentGestion?.items || [];
@@ -482,7 +483,7 @@ export default function GestionApp() {
                     type="search"
                     value={patenteFiltro}
                     onChange={e => setPatenteFiltro(e.target.value.toUpperCase())}
-                    placeholder="Buscar patente..."
+                    placeholder="Buscar patente o tolva..."
                     aria-label="Buscar por patente"
                     className={cx(controlClass, 'h-8 text-xs pl-9 pr-8', patenteFiltro && 'border-brand-solid')}
                   />

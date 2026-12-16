@@ -54,6 +54,7 @@ const ModalForm = React.memo(({
               placeholder={campo.placeholder}
               disabled={loading}
               options={campo.options || []}
+              mayusculas={campo.mayusculas}
             />
           ))}
         </div>

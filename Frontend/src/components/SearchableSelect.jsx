@@ -15,6 +15,7 @@ const SearchableSelect = memo(({
   displayKey = "nombre", // La propiedad que se muestra ("nombre", "patente", etc.)
   className = "",
   required = false,
+  normalizar = null, // Función de lib/normalizar: busca sin distinguir el formato y muestra el valor nuevo como se va a guardar
   onCrearNuevo = null, // Si viene, un texto que no existe abre el alta en vez de usarse como valor
 }) => {
   const [isOpen, setIsOpen] = useState(false);
@@ -38,28 +39,32 @@ const SearchableSelect = memo(({
     if (devolverFoco) triggerRef.current?.focus();
   };
 
+  // Texto buscado con el formato en que se guarda ("ab 123 cd" → "AB123CD")
+  const textoNuevo = normalizar ? normalizar(searchTerm) : searchTerm;
+
   // Filtrar opciones basadas en el término de búsqueda
   const filteredOptions = useMemo(() => {
     let result = options || [];
-    if (searchTerm) {
-      const term = searchTerm.toLowerCase();
+    if (textoNuevo) {
+      const term = textoNuevo.toLowerCase();
       result = result.filter(opt => {
-        const displayVal = String(opt[displayKey] || '').toLowerCase();
+        const texto = String(opt[displayKey] || '');
+        const displayVal = (normalizar ? normalizar(texto) : texto).toLowerCase();
         return displayVal.includes(term);
       });
     }
     return result;
-  }, [options, searchTerm, displayKey]);
+  }, [options, textoNuevo, displayKey, normalizar]);
 
   // Aplicar límite visible de la "paginación" local
   const displayedOptions = useMemo(() => {
     return filteredOptions.slice(0, visibleCount);
   }, [filteredOptions, visibleCount]);
 
-  const coincideExacto = searchTerm && filteredOptions.some(
-    opt => String(opt[displayKey] || '').toLowerCase() === searchTerm.toLowerCase()
+  const coincideExacto = textoNuevo && filteredOptions.some(
+    opt => String(opt[displayKey] || '').toLowerCase() === textoNuevo.toLowerCase()
   );
-  const ofrecerNuevo = Boolean(searchTerm) && !coincideExacto;
+  const ofrecerNuevo = Boolean(textoNuevo) && !coincideExacto;
 
   const handleScroll = (e) => {
     const { scrollTop, scrollHeight, clientHeight } = e.target;
@@ -95,9 +100,9 @@ const SearchableSelect = memo(({
   };
 
   const elegirNuevo = () => {
-    if (!onCrearNuevo) return handleSelect(searchTerm);
+    if (!onCrearNuevo) return handleSelect(textoNuevo);
     cerrar();
-    onCrearNuevo(searchTerm);
+    onCrearNuevo(textoNuevo);
   };
 
   const limpiar = (e) => {
@@ -230,7 +235,7 @@ const SearchableSelect = memo(({
                 )}
               >
                 <Plus size={14} aria-hidden="true" />
-                {onCrearNuevo ? `Dar de alta “${searchTerm}”` : `Usar “${searchTerm}” como nuevo`}
+                {onCrearNuevo ? `Dar de alta “${textoNuevo}”` : `Usar “${textoNuevo}” como nuevo`}
               </li>
             )}
 

@@ -48,7 +48,9 @@ con Ctrl+F. Dónde mirar los logs:
 | `Faltan campos requeridos (patente, sentido, peso)` | Formulario incompleto | Completar patente, sentido y peso |
 | `El peso debe ser positivo` | Peso 0 o negativo | Capturar con el camión arriba de la balanza |
 | `Esta operación ya tiene ambas pesadas registradas` | La patente ya tiene BRUTO y TARA y la operación no se cerró | Revisar la operación en *Pesadas*. Si quedó abierta por error, borrarla y volver a pesar |
-| La segunda pesada crea otra operación en vez de completar la primera | La patente se escribió distinto (espacios, guion) o fue en otra localidad | Escribir la patente igual que en la primera pesada |
+| La segunda pesada crea otra operación en vez de completar la primera | La patente se escribió con otras letras o números, o fue en otra localidad. Mayúsculas, espacios y guiones no influyen | Elegir la patente de la lista |
+| `Debe seleccionar un chofer / transporte / productor / producto` | Falta un dato obligatorio | Completarlo. En una tolva, chofer y transporte son opcionales |
+| `Una tolva no lleva patente...` / `"..." es una tolva: marque "¿Es tolva?"` | Se cargó una tolva en el campo Patente | Marcar "¿Es tolva?" y elegirla de la lista |
 | Error al borrar una pesada | La operación es de otra localidad, o ya se borró | Refrescar la lista |
 | `No se envió ningún archivo PDF` / `Error subiendo el PDF` | No se eligió un archivo o no es PDF | Solo se aceptan PDF |
 | `Nro de contenedor es obligatorio` | Datos de contenedor sin número | Completar el número |
@@ -98,7 +100,7 @@ Estos errores salen como texto de PostgreSQL:
 |---|---|---|
 | `llave duplicada viola restricción de unicidad «uq_<tabla>_codigo_loc»` / `«uq_<tabla>_nombre_loc»` | Ya existe ese código o nombre en la localidad. **También cuenta si el registro está desactivado** | Usar otro código/nombre, o reactivar el existente (los borrados son lógicos) |
 | `llave duplicada ... «uq_vehiculo_patente_loc»` | Patente ya cargada en la localidad | Buscarla en *Vehículos* (también entre inactivos) |
-| `la sintaxis de entrada no es válida para el enum tipo_vehiculo_enum` | Tipo de vehículo que no existe | Usar uno de la lista: CHASIS, SEMI_REMOLQUE, FURGON, CAMION_TANQUE, CHASIS_ACOPLADO, JAULA_DOBLE, BATEA, ACOPLADO, OTRO (si falta ACOPLADO en la base: aplicar `migration_acoplado_ticket.sql`) |
+| `la sintaxis de entrada no es válida para el enum tipo_vehiculo_enum` | Tipo de vehículo que no existe | Usar uno de la lista: CHASIS, SEMI_REMOLQUE, FURGON, CAMION_TANQUE, CHASIS_ACOPLADO, JAULA_DOBLE, BATEA, ACOPLADO, TOLVA, OTRO (si falta ACOPLADO en la base: aplicar `migration_acoplado_ticket.sql`; si falta TOLVA: `migration_tolva.sql`) |
 | `viola la llave foránea «fk_operacion_vehiculo_loc»` | Se pesó una patente que no está dada de alta como vehículo en esa localidad | Crear el vehículo primero (el formulario de pesada normalmente lo hace solo) |
 | `Patente y tipo_vehiculo son requeridos` | Alta de vehículo incompleta | Completar ambos |
 | `Debe indicar localidad_id` al crear un catálogo | Los catálogos son por localidad | Elegir la localidad antes de crear |

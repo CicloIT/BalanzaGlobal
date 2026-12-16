@@ -6,6 +6,11 @@ import Badge from './ui/Badge';
 import Spinner from './ui/Spinner';
 import { API_BASE_URL, getAuthHeaders } from '../lib/api';
 import { escapeHtml } from '../lib/format';
+import { TIPO_TOLVA } from '../config/vehiculosConfig';
+
+// Una tolva no tiene dominio: en su lugar va el nombre
+const esTolva = (p) => p.tipo_vehiculo === TIPO_TOLVA;
+const rotuloDominio = (p) => (esTolva(p) ? 'Tolva' : 'Dominio');
 
 // Segunda línea de cada operación del ticket. Salen de la copia guardada en el reporte:
 // los reportes anteriores a estos datos no traen los campos (undefined) y muestran '—'.
@@ -16,7 +21,7 @@ const detalleOperacion = (p) => {
         p.chofer_nro_documento && `${p.chofer_tipo_documento || 'Doc.'} ${p.chofer_nro_documento}`,
     ].filter(Boolean).join(' · ');
     return [
-        ['Acoplado', p.acoplado_patente === undefined ? '—' : p.acoplado_patente || 'Sin acoplado'],
+        ...(esTolva(p) ? [] : [['Acoplado', p.acoplado_patente === undefined ? '—' : p.acoplado_patente || 'Sin acoplado']]),
         ['Chofer', chofer || '—'],
         ['Tipo de transporte', p.tipo_vehiculo ? p.tipo_vehiculo.replace(/_/g, ' ') : '—'],
         ...(p.balancero_inicio === undefined
@@ -144,7 +149,7 @@ export function ReportePreview({ pesadas, numeroReporte, fechaEmision, guardando
         </div>
         <div class="ctn-body">
           <div class="ctn-section">PESADA</div>
-          <div class="ctn-row"><div class="ctn-lbl">Dominio</div><div class="ctn-val ctn-mono">${p.vehiculo_patente || '—'}</div></div>
+          <div class="ctn-row"><div class="ctn-lbl">${rotuloDominio(p)}</div><div class="ctn-val ctn-mono">${p.vehiculo_patente || '—'}</div></div>
           <div class="ctn-row"><div class="ctn-lbl">Entrada Planta</div><div class="ctn-val">${formatF(p.fecha_entrada)}</div></div>
           <div class="ctn-row"><div class="ctn-lbl">Salida Planta</div><div class="ctn-val">${formatF(p.fecha_salida)}</div></div>
           <div class="ctn-row"><div class="ctn-lbl">Productor</div><div class="ctn-val">${p.productor || '—'}</div></div>
@@ -184,7 +189,7 @@ export function ReportePreview({ pesadas, numeroReporte, fechaEmision, guardando
       <table>
         <thead>
           <tr>
-            <th>#</th><th>Sentido</th><th>Dominio chasis</th><th>Entrada Planta</th>
+            <th>#</th><th>Sentido</th><th>${normales.every(esTolva) ? 'Tolva' : normales.some(esTolva) ? 'Dominio / Tolva' : 'Dominio chasis'}</th><th>Entrada Planta</th>
             <th>Salida Planta</th><th>Productor</th><th>Producto</th><th>Remito</th>
             <th>Bruto</th><th>Tara</th><th>Neto</th>
           </tr>
@@ -497,7 +502,7 @@ export function ReportePreview({ pesadas, numeroReporte, fechaEmision, guardando
                     <table className="w-full text-xs">
                         <thead className="bg-surface-2">
                             <tr className="border-b border-line">
-                                {['#', 'Sentido', 'Dominio chasis', 'Entrada', 'Salida', 'Productor', 'Transporte', 'Producto', 'Remito', 'Bruto', 'Tara', 'Neto'].map(h => (
+                                {['#', 'Sentido', normalesVista.every(esTolva) ? 'Tolva' : normalesVista.some(esTolva) ? 'Dominio / Tolva' : 'Dominio chasis', 'Entrada', 'Salida', 'Productor', 'Transporte', 'Producto', 'Remito', 'Bruto', 'Tara', 'Neto'].map(h => (
                                     <th key={h} scope="col" className={`px-3 py-2.5 font-semibold uppercase tracking-wide text-[11px] text-fg-subtle whitespace-nowrap ${['Bruto', 'Tara', 'Neto'].includes(h) ? 'text-right' : 'text-left'}`}>{h}</th>
                                 ))}
                             </tr>
@@ -557,7 +562,7 @@ export function ReportePreview({ pesadas, numeroReporte, fechaEmision, guardando
                         <div className="grid md:grid-cols-2 md:divide-x divide-line">
                             <div className="divide-y divide-line">
                                 <p className="px-4 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-fg-subtle bg-surface-2">Pesada</p>
-                                <FilaDato label="Dominio"><span className="font-mono">{p.vehiculo_patente || '—'}</span></FilaDato>
+                                <FilaDato label={rotuloDominio(p)}><span className="font-mono">{p.vehiculo_patente || '—'}</span></FilaDato>
                                 <FilaDato label="Entrada planta">{formatF(p.fecha_entrada)}</FilaDato>
                                 <FilaDato label="Salida planta">{formatF(p.fecha_salida)}</FilaDato>
                                 <FilaDato label="Productor">{p.productor || '—'}</FilaDato>

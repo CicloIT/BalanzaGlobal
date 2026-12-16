@@ -1,7 +1,20 @@
 import pool from '../config/database.js';
-import { scopeSql, userForRead, resolveLocalidadForWrite, sendScopeError } from '../utils/scope.js';
+import { scopeSql, userForRead, resolveLocalidadForWrite, sendScopeError, ScopeError } from '../utils/scope.js';
 import { crearOReactivar, darDeBaja } from '../utils/catalogos.js';
+import { normalizarPatente, normalizarTolva } from '../utils/normalizar.js';
+import { patenteLike, patronPatente } from '../utils/busqueda.js';
 import { hasPermission, PERMISSIONS } from '../config/rolesConfig.js';
+
+// Patente (o nombre, si es tolva) tal como se guarda
+const dominioParaGuardar = (patente, tipo) => {
+  const esTolva = tipo === 'TOLVA';
+  const dominio = esTolva ? normalizarTolva(patente) : normalizarPatente(patente);
+  if (!dominio) throw new ScopeError(esTolva ? 'El nombre de la tolva es requerido' : 'La patente no es válida', 400);
+  if (!esTolva && dominio.includes('TOLVA')) {
+    throw new ScopeError('Una tolva no lleva patente: marque "¿Es tolva?" en la pesada o elija el tipo TOLVA', 400);
+  }
+  return dominio;
+};
 
 export const getVehiculos = async (req, res) => {
   try {
@@ -12,13 +25,14 @@ export const getVehiculos = async (req, res) => {
 
     const scope = scopeSql('v.localidad_id', userForRead(req), 1);
     const localidadClause = scope.sql;
+    const busqueda = [patronPatente(search), `%${search}%`];
     const searchClause = search
-      ? `AND (v.patente ILIKE $3 OR v.tipo_vehiculo::text ILIKE $3 OR COALESCE(v.patente_acoplado,'') ILIKE $3)`
+      ? `AND (${patenteLike('v.patente', '$3')} OR v.tipo_vehiculo::text ILIKE $4)`
       : '';
 
     const countResult = await pool.query(
       `SELECT COUNT(*) FROM vehiculo v WHERE v.activo = true AND ${localidadClause} ${searchClause}`,
-      search ? [...scope.params, `%${search}%`] : scope.params
+      search ? [...scope.params, ...busqueda] : scope.params
     );
     const total = parseInt(countResult.rows[0].count, 10);
 
@@ -28,8 +42,8 @@ export const getVehiculos = async (req, res) => {
       FROM vehiculo v
       WHERE v.activo = true AND ${localidadClause} ${searchClause}
       ORDER BY v.patente ASC
-      LIMIT ${search ? '$4' : '$3'} OFFSET ${search ? '$5' : '$4'}
-    `, search ? [...scope.params, `%${search}%`, limit, offset] : [...scope.params, limit, offset]);
+      LIMIT ${search ? '$5' : '$3'} OFFSET ${search ? '$6' : '$4'}
+    `, search ? [...scope.params, ...busqueda, limit, offset] : [...scope.params, limit, offset]);
 
     const hasMore = (result.rows.length === limit) && (offset + result.rows.length < total);
     res.json({ success: true, data: result.rows, count: result.rows.length, total, page, limit, hasMore });
@@ -62,7 +76,7 @@ export const createVehiculo = async (req, res) => {
     }
     const localidadId = await resolveLocalidadForWrite(req);
     const { row, reactivado } = await crearOReactivar('vehiculo', {
-      patente, patente_acoplado: patente_acoplado || null, tipo_vehiculo, observaciones: observaciones || null,
+      patente: dominioParaGuardar(patente, tipo_vehiculo), patente_acoplado: normalizarPatente(patente_acoplado) || null, tipo_vehiculo, observaciones: observaciones || null,
     }, ['patente'], localidadId);
     res.status(201).json({ success: true, message: reactivado ? 'Vehículo reactivado' : 'Vehículo creado', data: row });
   } catch (error) {
@@ -76,6 +90,18 @@ export const updateVehiculo = async (req, res) => {
     const { patente, patente_acoplado, tipo_vehiculo, observaciones, activo } = req.body;
     // Desactivar equivale a una baja: quien solo edita no cambia `activo`
     const activoNuevo = hasPermission(req.user.rol, PERMISSIONS.VEHICULOS_DELETE) ? activo : undefined;
+    const scopeFicha = scopeSql('localidad_id', req.user, 2);
+    const ficha = await pool.query(
+      `SELECT patente, tipo_vehiculo FROM vehiculo WHERE id = $1 AND ${scopeFicha.sql}`, [id, ...scopeFicha.params]
+    );
+    if (ficha.rows.length === 0) {
+      return res.status(404).json({ success: false, error: 'Vehículo no encontrado' });
+    }
+    const actual = ficha.rows[0];
+    const tipo = tipo_vehiculo || actual.tipo_vehiculo;
+    const cambia = (patente && patente !== actual.patente) || tipo !== actual.tipo_vehiculo;
+    const patenteNueva = cambia ? dominioParaGuardar(patente || actual.patente, tipo) : null;
+
     const scope = scopeSql('localidad_id', req.user, 7);
     const result = await pool.query(`
       UPDATE vehiculo
@@ -85,7 +111,7 @@ export const updateVehiculo = async (req, res) => {
       WHERE id = $6
         AND ${scope.sql}
       RETURNING *
-    `, [patente || null, patente_acoplado, tipo_vehiculo || null, observaciones, activoNuevo, id, ...scope.params]);
+    `, [patenteNueva, patente_acoplado && normalizarPatente(patente_acoplado), tipo_vehiculo || null, observaciones, activoNuevo, id, ...scope.params]);
     if (result.rows.length === 0) {
       return res.status(404).json({ success: false, error: 'Vehículo no encontrado' });
     }

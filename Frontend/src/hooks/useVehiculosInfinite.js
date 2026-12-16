@@ -147,6 +147,7 @@ export function useVehiculosInfinite(config, enabled = true, search = '') {
     setError(null);
     try {
       const params = new URLSearchParams({ page: 1, limit: 9999 });
+      if (searchRef.current) params.set('search', searchRef.current);
       const url = `${API_BASE_URL}${config.endpoint}?${params}`;
       const res = await fetch(url, { headers: getAuthHeaders() });
       if (!res.ok) throw new Error(res.statusText);

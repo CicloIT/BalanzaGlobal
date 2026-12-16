@@ -20,6 +20,29 @@ Cómo se arma la operación:
 - Mientras está abierta, la pantalla la muestra como "en playa" y al escribir la patente se
   recupera la operación activa.
 
+## Pesada de una tolva
+
+Requiere `migration_tolva.sql`. Una tolva no lleva patente: en *Nueva pesada* se marca **"¿Es tolva?"** y se
+elige por nombre (TOLVA AMARILLA) o se escribe uno nuevo.
+
+- Son obligatorios solo **productor y producto**; chofer y transporte son opcionales. No lleva acoplado.
+- La segunda pesada se encuentra por el nombre: una tolva no puede tener dos operaciones abiertas en la localidad.
+- Es un vehículo de tipo `TOLVA`, con el nombre guardado en la columna de la patente. Se administra en *Vehículos*.
+- No se acepta "TOLVA..." como patente de otro tipo de vehículo.
+
+## Formato de los datos
+
+El backend lo aplica al guardar (`Backend/src/utils/normalizar.js`, copiado igual en `Frontend/src/lib`):
+
+| Dato | Se guarda | Ejemplo |
+|---|---|---|
+| Patente | Mayúsculas, solo letras y números | `ab 123-cd` → `AB123CD` |
+| Tolva | Mayúsculas, con espacios | `tolva amarilla` → `TOLVA AMARILLA` |
+| Chofer, producto | Inicial de cada palabra en mayúscula | `MATIAS manccini` → `Matias Manccini` |
+| Transporte, productor | Igual, con siglas en mayúscula (SA, SRL, SAS, SH, SCA, SCS, SAU, SACI) | `giaroli srl` → `Giaroli SRL` |
+
+Las búsquedas no distinguen mayúsculas; las de patente tampoco espacios ni guiones.
+
 ## Lista de pesadas
 
 *Pesajes → Pesadas*: operaciones agrupadas, con filtros por localidad (usuarios globales),

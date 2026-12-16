@@ -4,6 +4,7 @@ import Modal from './ui/Modal';
 import Badge from './ui/Badge';
 import Button from './ui/Button';
 import { cx } from '../lib/cx';
+import { TIPO_TOLVA } from '../config/vehiculosConfig';
 
 const formatFecha = (val) => {
   if (!val) return '—';
@@ -73,6 +74,7 @@ export default function DetallePesadaModal({ abierto, item, onClose }) {
         {item.abierta
           ? <Badge tone="warning" icon={Clock}>En proceso</Badge>
           : <Badge tone="success" icon={CheckCircle2}>Completada</Badge>}
+        {item.tipo_vehiculo === TIPO_TOLVA && <Badge tone="neutral">Tolva</Badge>}
         {item.es_contenedor && <Badge tone="info" icon={Package}>Contenedor</Badge>}
       </div>
 
@@ -94,7 +96,7 @@ export default function DetallePesadaModal({ abierto, item, onClose }) {
 
           <Seccion icon={FileText} titulo="Datos de la carga">
             <Datos filas={[
-              ['Acoplado', item.acoplado_patente || 'Sin acoplado'],
+              item.tipo_vehiculo !== TIPO_TOLVA && ['Acoplado', item.acoplado_patente || 'Sin acoplado'],
               ['Tipo de transporte', item.tipo_vehiculo?.replace(/_/g, ' ')],
               ['Transporte', item.transporte],
               ['Chofer', item.chofer],
