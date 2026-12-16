@@ -2,6 +2,8 @@ import pool from '../config/database.js';
 import { hasPermission, PERMISSIONS } from '../config/rolesConfig.js';
 import { scopeSql, userForRead, ScopeError, sendScopeError } from '../utils/scope.js';
 import { pesoLeidoRecientemente } from '../services/balanzaService.js';
+import { normalizarPatente, normalizarTolva } from '../utils/normalizar.js';
+import { patenteLike, patronPatente } from '../utils/busqueda.js';
 
 // Una pesada no manual debe tener un peso que esa misma balanza haya marcado hace poco
 const VALIDAR_PESO_BALANZA = process.env.VALIDAR_PESO_BALANZA !== 'false';
@@ -93,16 +95,20 @@ export const createPesada = async (req, res) => {
   try {
     await client.query('BEGIN');
     const {
-      vehiculo_patente, sentido, peso, chofer_id, productor_id,
+      sentido, peso, chofer_id, productor_id,
       transporte_id, producto_id, balancero, nro_remito, es_manual, fotos,
       es_contenedor, nro_contenedor, peso_vgm, tara_contenedor,
       cantidad_bultos, nro_proforma, nro_permiso_embarque, dispositivo_id,
       con_acoplado, acoplado_patente
     } = req.body;
 
+    // Una tolva no lleva patente: viaja su nombre en el mismo campo
+    const esTolva = req.body.es_tolva === 'true' || req.body.es_tolva === true;
+    const vehiculo_patente = esTolva ? normalizarTolva(req.body.vehiculo_patente) : normalizarPatente(req.body.vehiculo_patente);
+
     // Validaciones
     if (!vehiculo_patente || !sentido || !peso) {
-      throw new ScopeError('Faltan campos requeridos (patente, sentido, peso)', 400);
+      throw new ScopeError(`Faltan campos requeridos (${esTolva ? 'tolva' : 'patente'}, sentido, peso)`, 400);
     }
     if (!dispositivo_id) {
       throw new ScopeError('dispositivo_id es requerido (balanza de la localidad)', 400);
@@ -158,10 +164,34 @@ export const createPesada = async (req, res) => {
       if (ref.rows.length === 0) throw new ScopeError(`El ${tabla} no pertenece a la localidad de la balanza`, 400);
     }
 
+    // Chofer y transporte solo son opcionales en una tolva (la base los acepta vacíos)
+    const obligatorios = [
+      ['un productor', productor_id], ['un producto', producto_id],
+      ...(esTolva ? [] : [['un chofer', chofer_id], ['un transporte', transporte_id]]),
+    ];
+    for (const [nombre, valor] of obligatorios) {
+      if (!valor) throw new ScopeError(`Debe seleccionar ${nombre}`, 400);
+    }
+
+    const vehiculo = await client.query(
+      'SELECT tipo_vehiculo::text AS tipo FROM vehiculo WHERE patente = $1 AND localidad_id = $2',
+      [vehiculo_patente, localidadId]
+    );
+    if (vehiculo.rows.length === 0) {
+      throw new ScopeError(`"${vehiculo_patente}" no está cargado en esta localidad`, 400);
+    }
+    if ((vehiculo.rows[0].tipo === 'TOLVA') !== esTolva) {
+      throw new ScopeError(
+        esTolva ? `"${vehiculo_patente}" no está cargado como tolva` : `"${vehiculo_patente}" es una tolva: marque "¿Es tolva?"`,
+        400
+      );
+    }
+
     // Acoplado de esta operación (opcional). Sin con_acoplado en el pedido no se toca el que tenga.
     const informaAcoplado = con_acoplado !== undefined;
-    const acoplado = con_acoplado === 'true' || con_acoplado === true ? (acoplado_patente || '').trim() : null;
+    const acoplado = con_acoplado === 'true' || con_acoplado === true ? normalizarPatente(acoplado_patente) : null;
     if (acoplado !== null) {
+      if (esTolva) throw new ScopeError('Una tolva no lleva acoplado', 400);
       if (!acoplado) throw new ScopeError('Debe seleccionar el acoplado', 400);
       if (acoplado === vehiculo_patente) throw new ScopeError('El acoplado no puede ser el mismo vehículo', 400);
       const ref = await client.query(
@@ -539,11 +569,11 @@ export const getPesadasAgrupadas = async (req, res) => {
     // Operaciones con neto negativo (sentido cargado al revés)
     if (soloNegativas) conditions.push(OP_NETO_NEGATIVO);
 
-    // Patente: coincidencia parcial, sin distinguir mayúsculas ni espacios
-    const patente = String(req.query.patente ?? '').toUpperCase().replace(/\s+/g, '');
+    // Patente o tolva: coincidencia parcial, sin distinguir mayúsculas, espacios ni guiones
+    const patente = normalizarPatente(req.query.patente);
     if (patente) {
-      filterParams.push(`%${patente.replace(/[\\%_]/g, '\\$&')}%`);
-      conditions.push(`REPLACE(UPPER(op.vehiculo_patente), ' ', '') LIKE $${filterParams.length}`);
+      filterParams.push(patronPatente(patente));
+      conditions.push(patenteLike('op.vehiculo_patente', `$${filterParams.length}`));
     }
 
     // Rango de fechas (YYYY-MM-DD, ambos inclusive): tiene prioridad sobre mes/año y fecha rápida
@@ -738,7 +768,7 @@ export const updateContenedorByOperacion = async (req, res) => {
 
 export const getPesadaActivaByPatente = async (req, res) => {
   try {
-    const { patente } = req.params;
+    const patente = req.query.tolva === '1' ? normalizarTolva(req.params.patente) : normalizarPatente(req.params.patente);
     const scope = scopeSql('op.localidad_id', userForRead(req), 2);
     const result = await pool.query(`
       SELECT

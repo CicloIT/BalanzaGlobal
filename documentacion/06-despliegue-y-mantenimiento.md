@@ -58,6 +58,26 @@ Todos los usuarios tienen que volver a iniciar sesión una vez.
 > del repo anterior a ese cambio, `git pull` borra esos archivos. Hoy ya están fuera de git y
 > no debería volver a pasar, pero el respaldo es barato.
 
+### Una sola vez: tolvas y normalización de datos
+
+Hacerlo sin camiones en balanza. **La unificación de repetidos no se deshace sin un respaldo.**
+
+1. Generar y descargar un respaldo (*Configuración → Respaldos*).
+2. Correr `actualizar-app.ps1`. Se detiene al ver la migración nueva; dejar esa ventana abierta.
+3. En otra consola, desde la raíz del repo:
+   ```
+   psql -v ON_ERROR_STOP=1 -U postgres -d balanzaglobal -f migration_tolva.sql
+   cd Backend
+   node scripts/normalizar_datos.mjs              # solo muestra qué haría
+   node scripts/normalizar_datos.mjs --aplicar    # guarda
+   ```
+4. Responder `SI` en la primera ventana.
+5. Con la versión nueva andando, correr otra vez `--aplicar`, por si entró algo con la anterior.
+
+El script no unifica, y lista para resolver a mano: choferes o transportes de igual nombre con documento o CUIT
+distintos, y vehículos repetidos con más de una operación abierta. También lista patentes de formato no
+habitual: si alguna es una tolva, cambiarle el tipo a `TOLVA` en *Vehículos*.
+
 ## Mudanza del servidor central
 
 El central puede correr en dos tipos de máquina. Los pasos comunes están una sola vez y los
@@ -465,6 +485,8 @@ Cuando todo funcione: actualizar la sección *Servidor actual* de este documento
 | Script | Uso |
 |---|---|
 | `agente_token.mjs` | `--listar`, generar token de una balanza, `--directo` |
+| `normalizar_datos.mjs` | Acomoda y unifica patentes, tolvas y catálogos ya guardados. Sin `--aplicar` solo muestra |
+| `test_normalizar.mjs` | Prueba las reglas de formato y que Frontend y Backend usen las mismas (sin base) |
 | `hashear_passwords.mjs` | Pasa a hash las contraseñas en texto plano (idempotente) |
 | `usuario_password.mjs` | `node scripts/usuario_password.mjs <usuario> <nueva>` |
 | `sim_balanzas.mjs` | Simula conversores: `node scripts/sim_balanzas.mjs 4101:1000:camion 4102:5000:camion` (puerto:peso:modo; `camion` sube, queda estable ~8 s y baja) |

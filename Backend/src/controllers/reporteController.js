@@ -1,3 +1,5 @@
+import { normalizarPatente } from '../utils/normalizar.js';
+import { patenteLike, patronPatente } from '../utils/busqueda.js';
 import pool from '../config/database.js';
 import { scopeSql, userForRead, resolveLocalidadForWrite, sendScopeError } from '../utils/scope.js';
 
@@ -59,14 +61,14 @@ export const getReportes = async (req, res) => {
         const conditions = [scope.sql];
         const params = [...scope.params];
 
-        // Patente: reportes que incluyan alguna pesada con esa patente (parcial, sin mayúsculas/espacios)
-        const patente = String(req.query.patente ?? '').toUpperCase().replace(/\s+/g, '');
+        // Patente: reportes que incluyan alguna pesada con esa patente (parcial, sin mayúsculas, espacios ni guiones)
+        const patente = normalizarPatente(req.query.patente);
         if (patente) {
-            params.push(`%${patente.replace(/[\\%_]/g, '\\$&')}%`);
+            params.push(patronPatente(patente));
             conditions.push(`EXISTS (
           SELECT 1 FROM jsonb_array_elements(
             CASE WHEN jsonb_typeof(pesadas_data) = 'array' THEN pesadas_data ELSE '[]'::jsonb END) e
-          WHERE REPLACE(UPPER(e->>'vehiculo_patente'), ' ', '') LIKE $${params.length})`);
+          WHERE ${patenteLike("e->>'vehiculo_patente'", `$${params.length}`)})`);
         }
 
         // Rango de fechas (YYYY-MM-DD, ambos inclusive)

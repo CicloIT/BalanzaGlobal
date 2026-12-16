@@ -256,6 +256,42 @@ const main = async () => {
     check((await invertir(superadmin)).status === 409, 'una operación con neto positivo no se invierte');
     await api(superadmin, 'POST', '/api/pesadas/operaciones/delete-masivo', { ids: [invId] });
 
+    // ── Formato de los datos y tolvas ──
+    check((await api(superadmin, 'GET', `/api/choferes/${refs.chofer_id}`)).data.data?.apellido_nombre === `Chofer Borrado ${patente[0]}${patente.slice(1).toLowerCase()}`, 'el nombre del chofer se guarda con iniciales en mayúscula');
+    const conGuion = `${patente.slice(0, 3).toLowerCase()} ${patente.slice(3, 5)}-${patente.slice(5)}`;
+    const n1 = await pesar(1000, 'INGRESO');
+    const n2 = await api(bal1, 'POST', '/api/pesadas', {
+      vehiculo_patente: conGuion, sentido: 'INGRESO', peso: 400, es_manual: true, dispositivo_id: balanzas1.data.data[0].id, ...refs,
+    });
+    check(n2.status === 201 && n2.data.data?.operacion_id === n1.data.data?.operacion_id, `"${conGuion}" completa la operación de ${patente}`);
+    const busq = await api(bal1, 'GET', `/api/pesadas/agrupadas?patente=${encodeURIComponent(conGuion)}`);
+    check(busq.data.data?.some(o => o.id === n1.data.data?.operacion_id), 'el historial encuentra la patente en minúscula y con guion');
+
+    const tolva = `TOLVA ${patente}`;
+    check((await api(bal1, 'POST', '/api/vehiculos', { patente: tolva, tipo_vehiculo: 'OTRO' })).status === 400, 'no se da de alta una tolva como si fuera patente');
+    const vt = await api(bal1, 'POST', '/api/vehiculos', { patente: ` ${tolva.toLowerCase()} `, tipo_vehiculo: 'TOLVA' });
+    check(vt.status === 201 && vt.data.data?.patente === tolva, 'tolva creada con el nombre en mayúsculas');
+    const { productor_id, producto_id } = refs;
+    const pesarTolva = (peso, extra) => api(bal1, 'POST', '/api/pesadas', {
+      vehiculo_patente: tolva, es_tolva: true, sentido: 'INGRESO', peso, es_manual: true, dispositivo_id: balanzas1.data.data[0].id, productor_id, producto_id, ...extra,
+    });
+    check((await pesarTolva(1000, { es_tolva: false, ...refs })).status === 400, 'una tolva no se pesa como camión');
+    check((await pesarTolva(1000, { con_acoplado: true, acoplado_patente: patente })).status === 400, 'tolva con acoplado → 400');
+    check((await pesarTolva(1000, { producto_id: null })).status === 400, 'tolva sin producto → 400');
+    const sinChofer = await api(bal1, 'POST', '/api/pesadas', {
+      vehiculo_patente: patente, sentido: 'INGRESO', peso: 1000, es_manual: true, dispositivo_id: balanzas1.data.data[0].id, productor_id, producto_id,
+    });
+    check(sinChofer.status === 400, 'camión sin chofer → 400');
+    const t1 = await pesarTolva(1000);
+    check(t1.status === 201, 'tolva sin chofer ni transporte se registra');
+    const activa = await api(bal1, 'GET', `/api/pesadas/activa/${encodeURIComponent(tolva.toLowerCase())}?tolva=1`);
+    check(activa.data.data?.operacion_id === t1.data.data?.operacion_id, 'la tolva abierta se encuentra por nombre');
+    const t2 = await pesarTolva(400);
+    const opTolva = await ve(superadmin, t1.data.data?.operacion_id);
+    check(t2.data.data?.operacion_id === t1.data.data?.operacion_id && Number(opTolva?.neto) === 600 && opTolva?.tipo_vehiculo === 'TOLVA', 'la segunda pesada cierra la tolva (neto 600)');
+    await api(superadmin, 'POST', '/api/pesadas/operaciones/delete-masivo', { ids: [n1, t1].map(r => r.data.data?.operacion_id).filter(Boolean) });
+    if (vt.data.data?.id) await api(superadmin, 'DELETE', `/api/vehiculos/${vt.data.data.id}`);
+
     for (const [path, id] of [['/api/choferes', refs.chofer_id], ['/api/productores', refs.productor_id], ['/api/transportes', refs.transporte_id], ['/api/productos', refs.producto_id]]) {
       if (id) await api(superadmin, 'DELETE', `${path}/${id}`);
     }

@@ -1,14 +1,15 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo, memo } from 'react';
 import {
   Scale, Camera, RefreshCw, Monitor, FileText, Lock, ArrowDown, ArrowUp, Hand,
-  Truck, ClipboardList, FileUp, X, AlertTriangle, CheckCircle2, WifiOff, Clock, Package, AlertCircle,
+  Truck, ClipboardList, FileUp, X, AlertTriangle, CheckCircle2, WifiOff, Clock, Package, AlertCircle, Container,
 } from 'lucide-react';
 import { usePermissions } from '../hooks/usePermissions';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/feedback';
 import SearchableSelect from './SearchableSelect';
 import ModalForm from './ModalForm';
-import { vehiculosConfig, TIPOS_ACOPLADO } from '../config/vehiculosConfig';
+import { vehiculosConfig, TIPOS_ACOPLADO, TIPO_TOLVA } from '../config/vehiculosConfig';
+import { normalizarPatente, normalizarTolva, normalizarNombre, normalizarRazonSocial } from '../lib/normalizar';
 import PageHeader from './ui/PageHeader';
 import { Card, CardHeader, CardBody } from './ui/Card';
 import Button from './ui/Button';
@@ -23,8 +24,8 @@ import { API_BASE_URL, getAuthHeaders } from '../lib/api';
 const getFriendlyError = (msg = '') => {
   const m = msg.toLowerCase();
 
-  // Los mensajes del acoplado ya vienen listos para mostrar
-  if (m.includes('acoplado')) return msg;
+  // Los mensajes del acoplado y de las tolvas ya vienen listos para mostrar
+  if (m.includes('acoplado') || m.includes('tolva')) return msg;
 
   if (m.includes('chofer_id')) {
     return 'Debe seleccionar un chofer';
@@ -204,7 +205,8 @@ const BalanzaDisplay = memo(({ weightRef, statusRef, stableRef, dispositivoId, o
 const CAMPOS_ACOPLADO = vehiculosConfig.campos.map(c => (c.name === 'tipo_vehiculo' ? { ...c, options: TIPOS_ACOPLADO } : c));
 
 const FORM_INICIAL = {
-  vehiculo_patente: '',
+  vehiculo_patente: '',   // patente, o nombre si es_tolva
+  es_tolva: false,
   con_acoplado: false,
   acoplado_patente: '',
   chofer_id: '',
@@ -262,18 +264,23 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
   const [pesadaActiva, setPesadaActiva] = useState(null);
 
   const acoplados = useMemo(() => vehiculos.filter(v => TIPOS_ACOPLADO.includes(v.tipo_vehiculo)), [vehiculos]);
+  const tolvas = useMemo(() => vehiculos.filter(v => v.tipo_vehiculo === TIPO_TOLVA), [vehiculos]);
+  const conPatente = useMemo(() => vehiculos.filter(v => v.tipo_vehiculo !== TIPO_TOLVA), [vehiculos]);
   // Alta de acoplado en curso: { datos, guardando, error } o null
   const [altaAcoplado, setAltaAcoplado] = useState(null);
 
   // Auto-completar datos si hay una pesada abierta para la patente
   useEffect(() => {
-    if (formData.vehiculo_patente.trim().length >= 6) {
+    const dominio = formData.vehiculo_patente.trim();
+    if (formData.es_tolva ? dominio : dominio.length >= 6) {
+      let cancelado = false;
       const fetchActiva = async () => {
         try {
-          const res = await fetch(withLocalidad(`${API_BASE_URL}/api/pesadas/activa/${formData.vehiculo_patente}`), {
+          const res = await fetch(withLocalidad(`${API_BASE_URL}/api/pesadas/activa/${encodeURIComponent(dominio)}${formData.es_tolva ? '?tolva=1' : ''}`), {
             headers: getAuthHeaders(null)
           });
           const data = await res.json();
+          if (cancelado) return;
           if (data.success && data.data) {
             setPesadaActiva(data.data);
             // Auto-completar campos de maestro
@@ -295,9 +302,9 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
       };
 
       const timeout = setTimeout(fetchActiva, 600);
-      return () => clearTimeout(timeout);
+      return () => { cancelado = true; clearTimeout(timeout); };
     }
-  }, [formData.vehiculo_patente, withLocalidad]);
+  }, [formData.vehiculo_patente, formData.es_tolva, withLocalidad]);
 
   // Balanzas disponibles: una para usuarios locales, todas las de la empresa para usuarios globales
   useEffect(() => {
@@ -458,7 +465,7 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
   };
 
   const abrirAltaAcoplado = (patente) => setAltaAcoplado({
-    datos: { patente: patente.trim().toUpperCase(), tipo_vehiculo: 'ACOPLADO' }, guardando: false, error: null,
+    datos: { patente: normalizarPatente(patente), tipo_vehiculo: 'ACOPLADO' }, guardando: false, error: null,
   });
 
   const guardarAcoplado = async () => {
@@ -480,7 +487,18 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
       return;
     }
     if (!formData.vehiculo_patente.trim()) {
-      setErrorModal('La patente es obligatoria');
+      setErrorModal(formData.es_tolva ? 'Seleccione la tolva' : 'La patente es obligatoria');
+      return;
+    }
+    // Antes de sacar fotos y dar de alta datos nuevos
+    const falta = [
+      !formData.es_tolva && ['chofer_id', 'un chofer'],
+      !formData.es_tolva && ['transporte_id', 'un transporte'],
+      ['productor_id', 'un productor'],
+      ['producto_id', 'un producto'],
+    ].find(c => c && !formData[c[0]]);
+    if (falta) {
+      setErrorModal(`Debe seleccionar ${falta[1]}`);
       return;
     }
     if (formData.con_acoplado && !formData.acoplado_patente) {
@@ -516,9 +534,9 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
       fotosCapturadas = await capturarFotos(formData.vehiculo_patente);
 
       // Mapear nombres a IDs si es necesario (para datalists)
-      const findId = (list, val, nameAttr = 'nombre') => {
+      const findId = (list, val, normalizar, nameAttr = 'nombre') => {
         if (!val) return null;
-        const found = list.find(x => x[nameAttr] === val || x.id == val || x.apellido_nombre === val);
+        const found = list.find(x => x[nameAttr] === val || x.id == val) || list.find(x => normalizar(x[nameAttr]) === normalizar(val));
         return found ? found.id : null;
       };
 
@@ -528,32 +546,33 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
       if (!vehiculoExiste && formData.vehiculo_patente) {
         await createEntityIfMissing('/api/vehiculos', {
           patente: formData.vehiculo_patente,
-          tipo_vehiculo: 'OTRO',
+          tipo_vehiculo: formData.es_tolva ? TIPO_TOLVA : 'OTRO',
         }, setVehiculos);
       }
 
-      let cId = findId(choferes, formData.chofer_id, 'apellido_nombre');
+      let cId = findId(choferes, formData.chofer_id, normalizarNombre, 'apellido_nombre');
       if (!cId && formData.chofer_id) {
         cId = await createEntityIfMissing('/api/choferes', { apellido_nombre: formData.chofer_id }, setChoferes);
       }
 
-      let pId = findId(productos, formData.producto_id);
+      let pId = findId(productos, formData.producto_id, normalizarNombre);
       if (!pId && formData.producto_id) {
         pId = await createEntityIfMissing('/api/productos', { nombre: formData.producto_id }, setProductos);
       }
 
-      let prId = findId(productores, formData.productor_id);
+      let prId = findId(productores, formData.productor_id, normalizarRazonSocial);
       if (!prId && formData.productor_id) {
         prId = await createEntityIfMissing('/api/productores', { nombre: formData.productor_id }, setProductores);
       }
 
-      let tId = findId(transportes, formData.transporte_id);
+      let tId = findId(transportes, formData.transporte_id, normalizarRazonSocial);
       if (!tId && formData.transporte_id) {
         tId = await createEntityIfMissing('/api/transportes', { nombre: formData.transporte_id, cuit: '0' }, setTransportes);
       }
 
       const d = new FormData();
       d.append('vehiculo_patente', formData.vehiculo_patente);
+      d.append('es_tolva', formData.es_tolva);
       d.append('sentido', sentidoFinal);
       d.append('con_acoplado', formData.con_acoplado);
       if (formData.con_acoplado) d.append('acoplado_patente', formData.acoplado_patente);
@@ -607,7 +626,9 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
   const tipoARegistrar = pesadaActiva
     ? (pesadaActiva.tipo === 'BRUTO' ? 'TARA' : 'BRUTO')
     : (formData.sentido === 'SALIDA' ? 'TARA' : 'BRUTO');
-  const tipoTexto = tipoARegistrar === 'BRUTO' ? 'Bruto (camión cargado)' : 'Tara (camión vacío)';
+  const tipoTexto = formData.es_tolva
+    ? (tipoARegistrar === 'BRUTO' ? 'Bruto (tolva cargada)' : 'Tara (tolva vacía)')
+    : (tipoARegistrar === 'BRUTO' ? 'Bruto (camión cargado)' : 'Tara (camión vacío)');
   const balanzaConectada = estadoBalanza.status === 'CONNECTED';
   const pesoNumero = parseFloat(formData.peso);
   const pesoCapturado = capturedWeightRef.current !== null && formData.peso.toString() === capturedWeightRef.current.toString();
@@ -672,18 +693,20 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
         <div className="space-y-6 min-w-0">
           {/* 1. Vehículo y operación */}
           <Card>
-            <CardHeader icon={Truck} title="Vehículo y operación" description="La patente busca si el camión tiene una operación abierta." />
+            <CardHeader icon={Truck} title="Vehículo y operación" description={formData.es_tolva ? 'Al elegir la tolva se busca si tiene una operación abierta.' : 'La patente busca si el camión tiene una operación abierta.'} />
             <CardBody className="space-y-5">
               <div className="grid gap-5 md:grid-cols-2">
                 <SearchableSelect
-                  label="Patente"
+                  key={formData.es_tolva ? 'tolva' : 'patente'}
+                  label={formData.es_tolva ? 'Tolva' : 'Patente'}
                   required
                   name="vehiculo_patente"
                   value={formData.vehiculo_patente}
-                  options={vehiculos}
+                  options={formData.es_tolva ? tolvas : conPatente}
+                  normalizar={formData.es_tolva ? normalizarTolva : normalizarPatente}
                   displayKey="patente"
                   onChange={handleInputChange}
-                  placeholder="Buscar o escribir patente"
+                  placeholder={formData.es_tolva ? 'Buscar o escribir la tolva' : 'Buscar o escribir patente'}
                 />
 
                 {pesadaActiva ? (
@@ -730,6 +753,22 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
                 <label className="flex items-start gap-3 rounded-lg border border-line bg-surface-2 px-4 py-3 cursor-pointer">
                   <input
                     type="checkbox"
+                    name="es_tolva"
+                    checked={formData.es_tolva}
+                    onChange={(e) => {
+                      setPesadaActiva(null);
+                      setFormData(prev => ({ ...prev, es_tolva: e.target.checked, vehiculo_patente: '', con_acoplado: false, acoplado_patente: '' }));
+                    }}
+                    className="mt-0.5 h-4 w-4 accent-[var(--brand-solid)]"
+                  />
+                  <span>
+                    <span className="flex items-center gap-1.5 text-sm font-medium text-fg"><Container size={15} aria-hidden="true" /> ¿Es tolva?</span>
+                    <span className="block text-xs text-fg-subtle mt-0.5">No lleva patente: se elige por nombre.</span>
+                  </span>
+                </label>
+                {!formData.es_tolva && <label className="flex items-start gap-3 rounded-lg border border-line bg-surface-2 px-4 py-3 cursor-pointer">
+                  <input
+                    type="checkbox"
                     name="con_acoplado"
                     checked={formData.con_acoplado}
                     onChange={(e) => setFormData(prev => ({ ...prev, con_acoplado: e.target.checked, acoplado_patente: '' }))}
@@ -739,7 +778,7 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
                     <span className="flex items-center gap-1.5 text-sm font-medium text-fg"><Truck size={15} aria-hidden="true" /> ¿Ingresa con acoplado?</span>
                     <span className="block text-xs text-fg-subtle mt-0.5">Se guarda solo en esta operación.</span>
                   </span>
-                </label>
+                </label>}
                 {formData.con_acoplado && (
                   <SearchableSelect
                     label="Dominio del acoplado"
@@ -747,6 +786,7 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
                     name="acoplado_patente"
                     value={formData.acoplado_patente}
                     options={acoplados}
+                    normalizar={normalizarPatente}
                     displayKey="patente"
                     onChange={handleInputChange}
                     onCrearNuevo={abrirAltaAcoplado}
@@ -758,7 +798,7 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
               {pesadaActiva ? (
                 <Alert tone="warning" icon={Clock} title={`Operación abierta para ${formData.vehiculo_patente}`}>
                   Ya tiene registrado el <strong>{pesadaActiva.tipo === 'BRUTO' ? 'bruto' : 'tara'}</strong>. Esta pesada completa la operación con
-                  la <strong>{tipoARegistrar === 'TARA' ? 'tara (camión vacío)' : 'bruto (camión cargado)'}</strong>. Los datos de la carga se completaron automáticamente.
+                  la <strong>{tipoTexto.toLowerCase()}</strong>. Los datos de la carga se completaron automáticamente.
                 </Alert>
               ) : (
                 <p className="text-sm text-fg-subtle">
@@ -770,11 +810,12 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
 
           {/* 2. Datos de la carga */}
           <Card>
-            <CardHeader icon={ClipboardList} title="Datos de la carga" description="Chofer, transporte, productor y producto son obligatorios. Si escribís un nombre nuevo, se crea al registrar." />
+            <CardHeader icon={ClipboardList} title="Datos de la carga" description={`${formData.es_tolva ? 'Productor y producto' : 'Chofer, transporte, productor y producto'} son obligatorios. Si escribís un nombre nuevo, se crea al registrar.`} />
             <CardBody className="grid gap-5 md:grid-cols-2">
               <SearchableSelect
-                label="Chofer"
-                required
+                label={formData.es_tolva ? 'Chofer (opcional)' : 'Chofer'}
+                required={!formData.es_tolva}
+                normalizar={normalizarNombre}
                 name="chofer_id"
                 value={formData.chofer_id}
                 options={choferesProp}
@@ -783,8 +824,9 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
                 placeholder="Apellido y nombre"
               />
               <SearchableSelect
-                label="Transporte"
-                required
+                label={formData.es_tolva ? 'Transporte (opcional)' : 'Transporte'}
+                required={!formData.es_tolva}
+                normalizar={normalizarRazonSocial}
                 name="transporte_id"
                 value={formData.transporte_id}
                 options={transportesProp}
@@ -795,6 +837,7 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
               <SearchableSelect
                 label="Productor"
                 required
+                normalizar={normalizarRazonSocial}
                 name="productor_id"
                 value={formData.productor_id}
                 options={productoresProp}
@@ -805,6 +848,7 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
               <SearchableSelect
                 label="Producto"
                 required
+                normalizar={normalizarNombre}
                 name="producto_id"
                 value={formData.producto_id}
                 options={productosProp}
@@ -1001,10 +1045,10 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
             <CardBody className="space-y-4">
               <dl className="divide-y divide-line rounded-lg border border-line text-sm">
                 {[
-                  ['Patente', formData.vehiculo_patente
+                  [formData.es_tolva ? 'Tolva' : 'Patente', formData.vehiculo_patente
                     ? <span className="font-mono font-semibold">{formData.vehiculo_patente}</span>
                     : <span className="text-danger">Falta</span>],
-                  ['Acoplado', !formData.con_acoplado
+                  !formData.es_tolva && ['Acoplado', !formData.con_acoplado
                     ? <span className="text-fg-subtle">Sin acoplado</span>
                     : formData.acoplado_patente
                       ? <span className="font-mono font-semibold">{formData.acoplado_patente}</span>
@@ -1015,7 +1059,7 @@ export default function PesadaForm({ transportes: transportesProp, choferes: cho
                     ? <span className="font-mono font-semibold tabular">{pesoNumero.toLocaleString('es-AR')} kg{!pesoCapturado && <span className="ml-1.5 font-sans text-xs font-normal text-warning">manual</span>}</span>
                     : <span className="text-danger">Falta</span>],
                   ['Carta de porte', archivoPDF ? 'Adjunta' : <span className="text-fg-subtle">Sin adjuntar</span>],
-                ].map(([k, v]) => (
+                ].filter(Boolean).map(([k, v]) => (
                   <div key={k} className="flex items-center justify-between gap-3 px-3 py-2">
                     <dt className="text-fg-subtle">{k}</dt>
                     <dd className="text-right text-fg">{v}</dd>

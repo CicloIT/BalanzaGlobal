@@ -188,7 +188,7 @@ export default function ReportesHistorial() {
                             type="search"
                             value={patenteFiltro}
                             onChange={e => setPatenteFiltro(e.target.value.toUpperCase())}
-                            placeholder="Buscar patente..."
+                            placeholder="Buscar patente o tolva..."
                             aria-label="Buscar reportes por patente"
                             className={cx(controlClass, 'h-8 text-xs pl-9 pr-8', patenteFiltro && 'border-brand-solid')}
                         />

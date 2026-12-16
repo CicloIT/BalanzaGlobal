@@ -1,6 +1,7 @@
 import pool from '../config/database.js';
 import { scopeSql, userForRead, resolveLocalidadForWrite, sendScopeError } from '../utils/scope.js';
 import { crearOReactivar, darDeBaja } from '../utils/catalogos.js';
+import { normalizarRazonSocial } from '../utils/normalizar.js';
 
 export const getProductores = async (req, res) => {
   try {
@@ -37,7 +38,8 @@ export const getProductorById = async (req, res) => {
 
 export const createProductor = async (req, res) => {
   try {
-    const { codigo, nombre } = req.body;
+    const { codigo } = req.body;
+    const nombre = normalizarRazonSocial(req.body.nombre);
     if (!nombre) {
       return res.status(400).json({ success: false, error: 'El nombre es requerido' });
     }
@@ -52,7 +54,8 @@ export const createProductor = async (req, res) => {
 export const updateProductor = async (req, res) => {
   try {
     const { id } = req.params;
-    const { codigo, nombre, activo } = req.body;
+    const { codigo, activo } = req.body;
+    const nombre = normalizarRazonSocial(req.body.nombre);
     const scope = scopeSql('localidad_id', req.user, 5);
     const result = await pool.query(`
       UPDATE productor
@@ -61,7 +64,7 @@ export const updateProductor = async (req, res) => {
       WHERE id = $4
         AND ${scope.sql}
       RETURNING *
-    `, [codigo, nombre, activo, id, ...scope.params]);
+    `, [codigo, nombre || null, activo, id, ...scope.params]);
     if (result.rows.length === 0) {
       return res.status(404).json({ success: false, error: 'Productor no encontrado' });
     }

@@ -103,7 +103,8 @@ CREATE TYPE public.tipo_vehiculo_enum AS ENUM (
     'JAULA_DOBLE',
     'BATEA',
     'OTRO',
-    'ACOPLADO'
+    'ACOPLADO',
+    'TOLVA'
 );
 
 
@@ -355,13 +356,13 @@ ALTER SEQUENCE public.localidad_id_seq OWNED BY public.localidad.id;
 
 CREATE TABLE public.operacion_pesaje (
     id integer NOT NULL,
-    vehiculo_patente character varying(15) NOT NULL,
+    vehiculo_patente character varying(40) NOT NULL,
     abierta boolean DEFAULT true NOT NULL,
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP NOT NULL,
     sentido character varying(10) DEFAULT 'INGRESO'::character varying NOT NULL,
     localidad_id integer NOT NULL,
     borrado_solicitud_id integer,
-    acoplado_patente character varying(15),
+    acoplado_patente character varying(40),
     datos_ticket jsonb,
     CONSTRAINT chk_sentido CHECK (((sentido)::text = ANY (ARRAY[('INGRESO'::character varying)::text, ('SALIDA'::character varying)::text])))
 );
@@ -396,12 +397,12 @@ CREATE TABLE public.pesada (
     operacion_id integer NOT NULL,
     tipo public.tipo_pesada_enum NOT NULL,
     peso numeric(12,2) NOT NULL,
-    chofer_id integer NOT NULL,
+    chofer_id integer,
     productor_id integer NOT NULL,
     neto numeric(12,2),
-    transporte_id integer NOT NULL,
+    transporte_id integer,
     producto_id integer NOT NULL,
-    vehiculo_patente character varying(15) NOT NULL,
+    vehiculo_patente character varying(40) NOT NULL,
     fecha_hora timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
     balancero text,
     created_at timestamp without time zone DEFAULT CURRENT_TIMESTAMP,
@@ -872,7 +873,7 @@ ALTER SEQUENCE public.usuario_id_seq OWNED BY public.usuario.id;
 
 CREATE TABLE public.vehiculo (
     id integer NOT NULL,
-    patente character varying(15) NOT NULL,
+    patente character varying(40) NOT NULL,
     patente_acoplado character varying(15),
     tipo_vehiculo public.tipo_vehiculo_enum NOT NULL,
     activo boolean DEFAULT true,
@@ -1604,7 +1605,7 @@ CREATE INDEX idx_vehiculo_tipo ON public.vehiculo USING btree (tipo_vehiculo);
 -- Name: unica_operacion_abierta_por_camion; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE UNIQUE INDEX unica_operacion_abierta_por_camion ON public.operacion_pesaje USING btree (vehiculo_patente) WHERE (abierta = true);
+CREATE UNIQUE INDEX unica_operacion_abierta_por_camion ON public.operacion_pesaje USING btree (vehiculo_patente, localidad_id) WHERE (abierta = true);
 
 
 --

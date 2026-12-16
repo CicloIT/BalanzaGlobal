@@ -1,6 +1,7 @@
 import pool from '../config/database.js';
 import { scopeSql, userForRead, resolveLocalidadForWrite, sendScopeError } from '../utils/scope.js';
 import { crearOReactivar, darDeBaja } from '../utils/catalogos.js';
+import { normalizarRazonSocial } from '../utils/normalizar.js';
 
 export const getTransportes = async (req, res) => {
   try {
@@ -37,7 +38,8 @@ export const getTransporteById = async (req, res) => {
 
 export const createTransporte = async (req, res) => {
   try {
-    const { codigo, nombre, cuit } = req.body;
+    const { codigo, cuit } = req.body;
+    const nombre = normalizarRazonSocial(req.body.nombre);
     if (!nombre) {
       return res.status(400).json({ success: false, error: 'El nombre es requerido' });
     }
@@ -53,7 +55,8 @@ export const createTransporte = async (req, res) => {
 export const updateTransporte = async (req, res) => {
   try {
     const { id } = req.params;
-    const { codigo, nombre, cuit, activo } = req.body;
+    const { codigo, cuit, activo } = req.body;
+    const nombre = normalizarRazonSocial(req.body.nombre);
     const scope = scopeSql('localidad_id', req.user, 6);
     const result = await pool.query(`
       UPDATE transporte
@@ -63,7 +66,7 @@ export const updateTransporte = async (req, res) => {
       WHERE id = $5
         AND ${scope.sql}
       RETURNING *
-    `, [codigo, nombre, cuit, activo, id, ...scope.params]);
+    `, [codigo, nombre || null, cuit, activo, id, ...scope.params]);
     if (result.rows.length === 0) {
       return res.status(404).json({ success: false, error: 'Transporte no encontrado' });
     }
