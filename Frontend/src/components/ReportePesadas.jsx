@@ -122,29 +122,13 @@ export function ReportePreview({ pesadas, numeroReporte, fechaEmision, guardando
         const normales    = pesadas.filter(p => !p.es_contenedor);
         const contenedores = pesadas.filter(p => p.es_contenedor);
 
-        const filasNormales = normales.map((p, i) => `
-      <tr class="op" style="background:${i % 2 === 0 ? '#fff' : '#f8fafc'}">
-        <td style="text-align:center;color:#94a3b8">${i + 1}</td>
-        <td><span style="padding:1px 5px;border-radius:4px;font-size:8px;font-weight:700;background:${p.sentido === 'SALIDA' ? '#fed7aa' : '#dbeafe'};color:${p.sentido === 'SALIDA' ? '#9a3412' : '#1e40af'}">${p.sentido === 'SALIDA' ? '↑ SALIDA' : '↓ INGRESO'}</span></td>
-        <td style="font-family:monospace;font-weight:700">${p.vehiculo_patente || '—'}</td>
-        <td>${formatF(p.fecha_entrada)}</td>
-        <td>${formatF(p.fecha_salida)}</td>
-        <td class="txt">${p.productor || '—'}</td>
-        <td class="txt">${p.producto || '—'}</td>
-        <td class="txt">${p.nro_remito || '—'}</td>
-        <td style="font-weight:700;color:#15803d">${formatP(p.bruto)}</td>
-        <td style="color:#475569">${formatP(p.tara)}</td>
-        <td style="font-weight:800;font-size:12px;color:#0e7490">${formatP(p.neto)}</td>
-      </tr>
-      <tr class="det" style="background:${i % 2 === 0 ? '#fff' : '#f8fafc'}">
-        <td></td>
-        <td colspan="10">${detalleOperacion(p).map(([k, v]) => `<span class="dato"><span class="k">${k}:</span> <b>${escapeHtml(v)}</b></span>`).join(' ')}</td>
-      </tr>`).join('');
+        // Misma tarjeta para todas las operaciones; contenedor suma sus secciones propias
+        const tituloCard = (p) => (p.es_contenedor ? 'CONTENEDOR' : esTolva(p) ? 'TOLVA' : 'PESADA');
 
-        const renderContenedorCard = (p, idx) => `
+        const renderCard = (p, idx) => `
       <div class="ctn-card">
         <div class="ctn-header">
-          <span>CONTENEDOR ${idx + 1} — ${p.vehiculo_patente || '—'}</span>
+          <span>${tituloCard(p)} ${idx + 1} — ${escapeHtml(p.vehiculo_patente || '—')}</span>
           <span class="ctn-badge" style="background:${p.sentido === 'SALIDA' ? '#9a3412' : '#1e40af'}">${p.sentido === 'SALIDA' ? '↑ SALIDA' : '↓ INGRESO'}</span>
         </div>
         <div class="ctn-body">
@@ -159,6 +143,7 @@ export function ReportePreview({ pesadas, numeroReporte, fechaEmision, guardando
           <div class="ctn-row ctn-bruto"><div class="ctn-lbl">Peso Bruto</div><div class="ctn-val">${formatP(p.bruto)}</div></div>
           <div class="ctn-row ctn-tara"><div class="ctn-lbl">Peso Tara</div><div class="ctn-val">${formatP(p.tara)}</div></div>
           <div class="ctn-row ctn-neto"><div class="ctn-lbl">Peso Neto</div><div class="ctn-val">${formatP(p.neto)}</div></div>
+          ${p.es_contenedor ? `
           <div class="ctn-section">DATOS CONTENEDOR</div>
           <div class="ctn-row"><div class="ctn-lbl">Nro Contenedor</div><div class="ctn-val ctn-mono">${p.nro_contenedor || '—'}</div></div>
           ${p.tara_contenedor != null ? `<div class="ctn-row"><div class="ctn-lbl">Tara Contenedor</div><div class="ctn-val">${Number(p.tara_contenedor).toLocaleString('es-AR')} kg</div></div>` : ''}
@@ -168,7 +153,7 @@ export function ReportePreview({ pesadas, numeroReporte, fechaEmision, guardando
           ${p.nro_permiso_embarque ? `<div class="ctn-row"><div class="ctn-lbl">Perm. Embarque</div><div class="ctn-val">${p.nro_permiso_embarque}</div></div>` : ''}
           <div class="ctn-section">ATA</div>
           <div class="ctn-row"><div class="ctn-lbl">Nombre</div><div class="ctn-val">Gabriela Celano</div></div>
-          <div class="ctn-row"><div class="ctn-lbl">CUIT</div><div class="ctn-val ctn-mono">27-22432451-6</div></div>
+          <div class="ctn-row"><div class="ctn-lbl">CUIT</div><div class="ctn-val ctn-mono">27-22432451-6</div></div>` : ''}
         </div>
       </div>`;
 
@@ -185,25 +170,9 @@ export function ReportePreview({ pesadas, numeroReporte, fechaEmision, guardando
         </div>
       </div>
 
-      ${normales.length > 0 ? `
-      <table>
-        <thead>
-          <tr>
-            <th>#</th><th>Sentido</th><th>${normales.every(esTolva) ? 'Tolva' : normales.some(esTolva) ? 'Dominio / Tolva' : 'Dominio chasis'}</th><th>Entrada Planta</th>
-            <th>Salida Planta</th><th>Productor</th><th>Producto</th><th>Remito</th>
-            <th>Bruto</th><th>Tara</th><th>Neto</th>
-          </tr>
-        </thead>
-        <tbody>${filasNormales}</tbody>
-        <tfoot>
-          <tr>
-            <td colspan="8" style="text-align:right;font-size:9px">Totales</td>
-            <td>${totalBruto.toLocaleString('es-AR')} kg</td>
-            <td>${totalTara.toLocaleString('es-AR')} kg</td>
-            <td style="font-size:12px">${totalNeto.toLocaleString('es-AR')} kg</td>
-          </tr>
-        </tfoot>
-      </table>
+      ${normales.map((p, i) => renderCard(p, i)).join('')}
+
+      ${normales.length > 1 ? `
       <div class="totales-boxes">
         <div class="total-box"><div class="t-label">Bruto</div><div class="t-valor">${totalBruto.toLocaleString('es-AR')}</div></div>
         <div class="total-box"><div class="t-label">Tara</div><div class="t-valor">${totalTara.toLocaleString('es-AR')}</div></div>
@@ -212,7 +181,7 @@ export function ReportePreview({ pesadas, numeroReporte, fechaEmision, guardando
 
       ${contenedores.length > 0 ? `
       <div style="margin-top:${normales.length > 0 ? '14px' : '0'}">
-        ${contenedores.map((p, i) => renderContenedorCard(p, i)).join('')}
+        ${contenedores.map((p, i) => renderCard(p, i)).join('')}
       </div>` : ''}
 
       <div class="firmas">
@@ -262,36 +231,7 @@ export function ReportePreview({ pesadas, numeroReporte, fechaEmision, guardando
             font-size:12px;
           }
 
-          table {
-            width:100%;
-            border-collapse:collapse;
-            font-size:9px;
-          }
-
-          thead {
-            background:#1e293b;
-            color:#fff;
-          }
-
-          th, td {
-            padding:4px;
-            border-bottom:1px solid #ddd;
-            text-align:left;
-          }
-
           .membrete { font-size:13px; font-weight:700; margin-bottom:3px; }
-          tr.op td { border-bottom:none; padding-bottom:1px; white-space:nowrap; }
-          tr.op td.txt { white-space:normal; }
-          tfoot td { white-space:nowrap; }
-          tr.op { page-break-after:avoid; }
-          tr.det td { padding-top:1px; }
-          .dato { display:inline-block; margin-right:12px; }
-          .dato .k { color:#64748b; }
-
-          tfoot {
-            background:#f1f5f9;
-            font-weight:bold;
-          }
 
           .totales-boxes {
             display:flex;
