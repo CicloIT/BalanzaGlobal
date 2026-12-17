@@ -125,6 +125,24 @@ export function ReportePreview({ pesadas, numeroReporte, fechaEmision, guardando
         // Misma tarjeta para todas las operaciones; contenedor suma sus secciones propias
         const tituloCard = (p) => (p.es_contenedor ? 'CONTENEDOR' : esTolva(p) ? 'TOLVA' : 'PESADA');
 
+        // Celdas de la sección PESADA. La grilla tiene dos columnas y se llena por filas,
+        // así que van intercaladas: [izquierda, derecha] por fila. null = celda vacía.
+        const celdasPesada = (p) => {
+            const det = Object.fromEntries(detalleOperacion(p));
+            const pares = [
+                [{ lbl: rotuloDominio(p), val: p.vehiculo_patente || '—', mono: true }, { lbl: 'Entrada Planta', val: formatF(p.fecha_entrada) }],
+                [det.Acoplado !== undefined ? { lbl: 'Acoplado', val: det.Acoplado, mono: true } : null, { lbl: 'Salida Planta', val: formatF(p.fecha_salida) }],
+                [{ lbl: 'Chofer', val: det.Chofer }, { lbl: 'Nro Remito', val: p.nro_remito || '—' }],
+                [{ lbl: 'Producto', val: p.producto || '—' }, { lbl: 'Peso Bruto', val: formatP(p.bruto), cls: 'ctn-bruto' }],
+                [{ lbl: 'Productor', val: p.productor || '—' }, { lbl: 'Peso Tara', val: formatP(p.tara), cls: 'ctn-tara' }],
+                [{ lbl: 'Tipo Transporte', val: det['Tipo de transporte'] }, { lbl: 'Peso Neto', val: formatP(p.neto), cls: 'ctn-neto' }],
+                det.Balancero !== undefined
+                    ? [{ lbl: 'Balancero', val: det.Balancero }, null]
+                    : [{ lbl: 'Inició', val: det['Inició'] }, { lbl: 'Finalizó', val: det['Finalizó'] }],
+            ];
+            return pares.flat();
+        };
+
         const renderCard = (p, idx) => `
       <div class="ctn-card">
         <div class="ctn-header">
@@ -133,16 +151,9 @@ export function ReportePreview({ pesadas, numeroReporte, fechaEmision, guardando
         </div>
         <div class="ctn-body">
           <div class="ctn-section">PESADA</div>
-          <div class="ctn-row"><div class="ctn-lbl">${rotuloDominio(p)}</div><div class="ctn-val ctn-mono">${p.vehiculo_patente || '—'}</div></div>
-          <div class="ctn-row"><div class="ctn-lbl">Entrada Planta</div><div class="ctn-val">${formatF(p.fecha_entrada)}</div></div>
-          <div class="ctn-row"><div class="ctn-lbl">Salida Planta</div><div class="ctn-val">${formatF(p.fecha_salida)}</div></div>
-          <div class="ctn-row"><div class="ctn-lbl">Productor</div><div class="ctn-val">${p.productor || '—'}</div></div>
-          <div class="ctn-row"><div class="ctn-lbl">Producto</div><div class="ctn-val">${p.producto || '—'}</div></div>
-          <div class="ctn-row"><div class="ctn-lbl">Nro Remito</div><div class="ctn-val">${p.nro_remito || '—'}</div></div>
-          ${detalleOperacion(p).map(([k, v]) => `<div class="ctn-row"><div class="ctn-lbl">${k}</div><div class="ctn-val">${escapeHtml(v)}</div></div>`).join('')}
-          <div class="ctn-row ctn-bruto"><div class="ctn-lbl">Peso Bruto</div><div class="ctn-val">${formatP(p.bruto)}</div></div>
-          <div class="ctn-row ctn-tara"><div class="ctn-lbl">Peso Tara</div><div class="ctn-val">${formatP(p.tara)}</div></div>
-          <div class="ctn-row ctn-neto"><div class="ctn-lbl">Peso Neto</div><div class="ctn-val">${formatP(p.neto)}</div></div>
+          ${celdasPesada(p).map(c => c
+            ? `<div class="ctn-row${c.cls ? ` ${c.cls}` : ''}"><div class="ctn-lbl">${c.lbl}</div><div class="ctn-val${c.mono ? ' ctn-mono' : ''}">${escapeHtml(c.val)}</div></div>`
+            : '<div class="ctn-row"></div>').join('')}
           ${p.es_contenedor ? `
           <div class="ctn-section">DATOS CONTENEDOR</div>
           <div class="ctn-row"><div class="ctn-lbl">Nro Contenedor</div><div class="ctn-val ctn-mono">${p.nro_contenedor || '—'}</div></div>
